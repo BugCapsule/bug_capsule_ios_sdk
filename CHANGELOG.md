@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2 — 2026-11-29
+
+- Preserve the previous run's crash event and capsule when the SDK closes early.
+- Wait for queued crash processing before stopping monitoring; retain pending crash reports and journals if monitoring has already stopped.
+- Stabilize crash tests by waiting for queued session work and allowing for gzip size variation.
+
 ## 0.4.1 — 2026-11-19
 
 - Stable release of the Ios SDK based on 0.4.1-beta.7.

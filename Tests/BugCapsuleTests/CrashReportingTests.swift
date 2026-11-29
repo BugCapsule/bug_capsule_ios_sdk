@@ -441,12 +441,13 @@ final class CrashReportingTests: XCTestCase {
 
     func testMetricKitDiagnosticsBugCapsuleReportedAreDropped() async throws {
         let payload = try metricKitPayload()
-        let crashTime = try XCTUnwrap(MetricKitConverter.parseTime("2026-10-25 10:00:00"))
+        // Keep records inside the ledger's rolling 30-day retention window.
+        let crashTime = Date()
         await start(testMonitoringOptions())
         // The native handler reported a crash 30 s apart, and the watchdog this hang.
         monitoring.ledger.record(.crash, at: crashTime.addingTimeInterval(30), pid: nil)
         monitoring.ledger.record(.hang, at: crashTime.addingTimeInterval(-20), pid: nil)
-        monitoring.receiveMetricKit(payload, end: nil)
+        monitoring.receiveMetricKit(payload, begin: crashTime, end: crashTime)
         await BugCapsule.flush(timeout: 2)
         XCTAssertEqual(StubBackend.items("event").count, 0, "both already reported")
 
@@ -455,7 +456,7 @@ final class CrashReportingTests: XCTestCase {
         StubBackend.reset()
         await start(testMonitoringOptions(), directory: tempDirectory())
         monitoring.ledger.record(.crash, at: crashTime.addingTimeInterval(120), pid: nil)
-        monitoring.receiveMetricKit(payload, end: nil)
+        monitoring.receiveMetricKit(payload, begin: crashTime, end: crashTime)
         await flushUntil { StubBackend.items("event").count >= 2 }
         XCTAssertEqual(mechanisms(), ["app_hang", "metrickit"])
         let crash = try XCTUnwrap(StubBackend.items("event").first { $0["level"] == "fatal" })
