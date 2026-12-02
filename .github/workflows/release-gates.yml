@@ -2,7 +2,7 @@ name: Release gates
 on: [push, pull_request, workflow_dispatch]
 jobs:
   validate:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - run: python3 scripts/test-patch-runtime-package.py
