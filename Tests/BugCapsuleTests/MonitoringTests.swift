@@ -48,6 +48,22 @@ final class MonitoringTests: XCTestCase {
         } while Date() < end
     }
 
+    func testFlushDeadlineDoesNotWaitForCancellationIgnoringTransport() async {
+        let transport = DelayedEnvelopeTransport()
+        BugCapsule.start(
+            BugCapsuleConfig(mode: .production, backend: stubBackend,
+                             productionSampleRate: 0, monitoring: testMonitoringOptions()),
+            overrides: BugCapsuleTestOverrides(storageDirectory: dir, transport: transport))
+        await BugCapsule.refreshRemoteConfig()
+        BugCapsule.captureException(DemoError(id: 42))
+        let started = Date()
+        let result = await monitoring.flush(timeout: 0.05)
+        XCTAssertFalse(result)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1)
+        // Let the uncancellable upload finish before resetting the session.
+        try? await Task.sleep(nanoseconds: 2_200_000_000)
+    }
+
     // MARK: errors
 
     func testExceptionIsSentAsRedactedGzippedEnvelope() async throws {
@@ -757,5 +773,19 @@ final class MonitoringUnitTests: XCTestCase {
         NativeCrashHandler.uninstallForTesting()
         XCTAssertFalse(NativeCrashHandler.isInstalled)
         XCTAssertFalse(NativeCrashHandler.machInstalled)
+    }
+}
+
+private struct DelayedEnvelopeTransport: BugCapsuleTransport {
+    func fetchConfig() async -> ConfigFetchResult {
+        .fetched(RemoteCaptureConfig(fetchedAtMs: epochMs()))
+    }
+    func upload(_ bytes: Data) async -> UploadResult { UploadResult(.uploaded) }
+    func sendEnvelope(_ body: Data, gzipped: Bool) async -> UploadResult {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+                continuation.resume(returning: UploadResult(.uploaded))
+            }
+        }
     }
 }

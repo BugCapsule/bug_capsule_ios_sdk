@@ -945,19 +945,40 @@ final class Monitoring: @unchecked Sendable {
     // MARK: flush
 
     /// Sends what is queued; false when [timeout] passed first.
+    /// A timed-out transport may finish in the background; the outbox still
+    /// serializes uploads. Do not use a task group here: leaving its scope
+    /// waits for every child, even a transport that ignores cancellation.
     func flush(timeout: TimeInterval) async -> Bool {
-        await withTaskGroup(of: Bool.self) { group in
-            group.addTask {
+        await withCheckedContinuation { continuation in
+            let completion = FlushCompletion(continuation)
+            let timer = Task {
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(max(timeout, 0) * 1_000_000_000))
+                } catch { return }
+                completion.finish(false)
+            }
+            Task {
                 await self.flushPending()
-                return true
+                completion.finish(true)
+                timer.cancel()
             }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(max(timeout, 0) * 1_000_000_000))
-                return false
-            }
-            let first = await group.next() ?? false
-            group.cancelAll()
-            return first
         }
+    }
+}
+
+/// Exactly one of the upload and its deadline resumes the caller.
+private final class FlushCompletion: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Bool, Never>?
+
+    init(_ continuation: CheckedContinuation<Bool, Never>) { self.continuation = continuation }
+
+    func finish(_ result: Bool) {
+        let pending = lock.locked {
+            let pending = continuation
+            continuation = nil
+            return pending
+        }
+        pending?.resume(returning: result)
     }
 }
