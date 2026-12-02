@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.3 — 2026-12-02
+
+- Honor monitoring flush deadlines even when a transport ignores cancellation.
+- Add regression coverage for delayed, uncancellable uploads.
+
 ## 0.4.2 — 2026-11-29
 
 - Preserve the previous run's crash event and capsule when the SDK closes early.
