@@ -1,4 +1,4 @@
-## 0.5.0-rc.1 — 2026-12-18
+## 0.5.0 — 2026-12-18
 
 - Distinguish failure scenarios within a session. Check coverage before sending queued recordings. Older servers continue to receive uploads.
 
