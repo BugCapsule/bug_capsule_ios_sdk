@@ -1,4 +1,13 @@
+## 0.5.0 — 2026-12-18
+
+- Distinguish failure scenarios within a session. Check coverage before sending queued recordings. Older servers continue to receive uploads.
+
 # Changelog
+
+## 0.4.3 — 2026-12-02
+
+- Honor monitoring flush deadlines even when a transport ignores cancellation.
+- Add regression coverage for delayed, uncancellable uploads.
 
 ## 0.4.2 — 2026-11-29
 

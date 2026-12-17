@@ -6,6 +6,20 @@ import XCTest
 final class OutboxTests: XCTestCase {
     func gz(_ s: String) throws -> Data { try Gzip.compress(Data(s.utf8)) }
 
+    func testCoveredScenarioSkipsTheBinary() async throws {
+        let box = UploadOutbox(directory: tempDirectory(), limits: OutboxLimits(), now: { Date() })
+        _ = await box.enqueue(capsuleId: "covered", bytes: try gz("sample"))
+        _ = await box.flush(upload: { _ in
+            XCTFail("unexpected upload")
+            return UploadResult(.rejected)
+        }, allowed: { true }, admission: { id in
+            XCTAssertEqual(id, "covered")
+            return UploadResult(.uploaded)
+        })
+        let entries = await box.entries()
+        XCTAssertTrue(entries.isEmpty)
+    }
+
     func testCountLimitEvictsOldestFirst() async throws {
         let clock = TestClock()
         let dir = tempDirectory()
