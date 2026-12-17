@@ -253,7 +253,7 @@ public actor UploadOutbox {
     /// the result for `onlyId` when given.
     public func flush(
         upload: @escaping @Sendable (Data) async -> UploadResult, allowed: @escaping @Sendable () async -> Bool,
-        onlyId: String? = nil
+        onlyId: String? = nil, admission: (@Sendable (String) async -> UploadResult?)? = nil
     ) async -> UploadResult? {
         while let running = flushing {
             _ = await running.value
@@ -261,7 +261,7 @@ public actor UploadOutbox {
             // task must not keep this loop spinning.
             if flushing == running { flushing = nil }
         }
-        let task = Task { await self.flushOnce(upload: upload, allowed: allowed, onlyId: onlyId) }
+        let task = Task { await self.flushOnce(upload: upload, allowed: allowed, onlyId: onlyId, admission: admission) }
         flushing = task
         let result = await task.value
         if flushing == task { flushing = nil }
@@ -269,7 +269,7 @@ public actor UploadOutbox {
     }
 
     private func flushOnce(
-        upload: @Sendable (Data) async -> UploadResult, allowed: @Sendable () async -> Bool, onlyId: String?
+        upload: @Sendable (Data) async -> UploadResult, allowed: @Sendable () async -> Bool, onlyId: String?, admission: (@Sendable (String) async -> UploadResult?)?
     ) async -> UploadResult? {
         var mine: UploadResult?
         if let retryAt, now() < retryAt {
@@ -290,7 +290,12 @@ public actor UploadOutbox {
                 FileIO.deleteQuietly(entry.file)
                 continue
             }
-            let result = await upload(bytes)
+            let result: UploadResult
+            if let decision = await admission?(entry.capsuleId) { result = decision }
+            else {
+                guard !closed, await allowed() else { break }
+                result = await upload(bytes)
+            }
             if entry.capsuleId == onlyId { mine = result }
             if result.status == .retryLater {
                 attempts[entry.capsuleId, default: 0] += 1

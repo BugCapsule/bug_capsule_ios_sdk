@@ -102,6 +102,23 @@ public final class BugCapsuleBackendClient: BugCapsuleTransport, @unchecked Send
         }
     }
 
+    func admission(_ id: String) async -> UploadResult? {
+        guard let endpoint = url("/v1/capture-admission"),
+              let body = try? JSONEncoder().encode(["capsuleId": id]) else { return nil }
+        var req = URLRequest(url: endpoint, timeoutInterval: 5)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(config.ingestKey)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        BugCapsuleURLProtocol.markInternal(&req)
+        guard let (data, response) = try? await session.upload(for: req, from: body),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        switch (try? JSON.parse(data))?.objectValue?["action"]?.stringValue {
+        case "skip": return UploadResult(.uploaded, message: "scenario_covered")
+        case "retry": return UploadResult(.retryLater, message: "scenario_reserved")
+        default: return nil
+        }
+    }
+
     public func upload(_ bytes: Data) async -> UploadResult {
         guard let url = url("/v1/capsules") else { return UploadResult(.rejected, message: "bad backend URL") }
         // Room for a slow uplink: 20 s plus 1 s per 16 KB.

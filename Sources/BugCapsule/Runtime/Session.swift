@@ -15,7 +15,7 @@ public struct CaptureResult: Sendable {
 }
 
 let sdkName = "bugcapsule-ios"
-let sdkVersion = "0.4.2"
+let sdkVersion = "0.5.0-rc.1"
 
 /// The running SDK: recording, capsule writing, uploads, remote config and
 /// replay setup. Integrations receive it in `setUp`. Thread-safe; UI work
@@ -70,9 +70,11 @@ public final class BugCapsuleSession: @unchecked Sendable {
     private var wallAtAnchorMs: Int?
     private(set) var lastFailure: FailureRecord?
     private var capturedSignatures = Set<String>()
+    private var scenarioHint = 0
     private var seenSignatures = Set<String>()
     private var capsulesWritten = 0
     private(set) var store: CapsuleStore?
+    private var admissionClient: BugCapsuleBackendClient?
     private var transport: BugCapsuleTransport?
     private(set) var outbox: UploadOutbox?
     private(set) var remote: RemoteConfigController?
@@ -223,6 +225,15 @@ public final class BugCapsuleSession: @unchecked Sendable {
         if active {
             lock.locked {
                 guard recording, let recorder else { return }
+                if [EventTypes.action, EventTypes.route, EventTypes.http].contains(type) {
+                    var hint = Hasher()
+                    hint.combine(type)
+                    for field in ["id", "location", "method", "url"] {
+                        hint.combine(clean[field]?.stringValue?.split(separator: "?").first)
+                    }
+                    hint.combine(clean["status"]?.intValue)
+                    scenarioHint = hint.finalize()
+                }
                 let event = recorder.add(t: t, type: type, data: clean)
                 journal?.append(event)
                 if !journalEvicted && recorder.droppedEvents > 0 {
@@ -413,6 +424,7 @@ public final class BugCapsuleSession: @unchecked Sendable {
         }
         lock.locked {
             self.store = store
+            self.admissionClient = base as? BugCapsuleBackendClient
             self.transport = transport
             self.outbox = outbox
             self.remote = remote
@@ -694,12 +706,13 @@ public final class BugCapsuleSession: @unchecked Sendable {
         let shouldCapture: Bool = lock.locked {
             guard recording else { return false }
             lastFailure = failure
-            guard seenSignatures.insert(failure.signature).inserted else { return false }
+            let key = failure.signature + ":" + String(scenarioHint)
+            guard seenSignatures.insert(key).inserted else { return false }
             // Counted when scheduled, so a burst of failures cannot exceed the limit.
             guard config.autoCaptureOnFailure, capsulesWritten < config.maxCapsulesPerSession,
                 capturedSignatures.count < config.maxCapsulesPerSession
             else { return false }
-            return capturedSignatures.insert(failure.signature).inserted
+            return capturedSignatures.insert(key).inserted
         }
         // The capsule id is fixed now so the event can point at it.
         let capsuleId = shouldCapture ? uuidV4() : nil
@@ -941,6 +954,7 @@ public final class BugCapsuleSession: @unchecked Sendable {
         if !(await uploadsAllowed) {
             return onlyId == nil ? nil : UploadResult(.retryLater, message: "waiting for remote config")
         }
+        let client = lock.locked { admissionClient }
         return await outbox.flush(
             upload: { bytes in
                 let result = await transport.upload(bytes)
@@ -948,7 +962,7 @@ public final class BugCapsuleSession: @unchecked Sendable {
                 return result
             },
             allowed: { [weak self] in await self?.uploadsAllowed ?? false },
-            onlyId: onlyId)
+            onlyId: onlyId, admission: { id in await client?.admission(id) })
     }
 
     /// Sends queued monitoring envelopes (same rules as capsule uploads:
