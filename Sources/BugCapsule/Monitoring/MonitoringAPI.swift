@@ -83,7 +83,7 @@ extension BugCapsule {
     }
 
     /// `withScope` for async work.
-    public static func withScope<T>(
+    public static func withScope<T: Sendable>(
         isolation: isolated (any Actor)? = #isolation, _ body: (Scope) async throws -> T
     ) async rethrows -> T {
         guard let m = monitoring else { return try await body(Scope()) }
@@ -119,7 +119,7 @@ extension BugCapsule {
     }
 
     /// `startSpan` for async work.
-    public static func startSpan<T>(
+    public static func startSpan<T: Sendable>(
         name: String, op: String, isolation: isolated (any Actor)? = #isolation,
         _ body: (BugCapsuleSpan?) async throws -> T
     ) async rethrows -> T {
