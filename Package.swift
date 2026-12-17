@@ -2,7 +2,7 @@
 //
 // BugCapsule for iOS. Consumed by git URL through Swift Package Manager:
 //
-//   .package(url: "https://github.com/BugCapsule/bug_capsule_ios_sdk.git", exact: "0.4.2")
+//   .package(url: "https://github.com/BugCapsule/bug_capsule_ios_sdk.git", exact: "0.4.3")
 //
 // Products:
 //   BugCapsule        the SDK linked into the app target
