@@ -1,0 +1,9 @@
+
+# Exact synthetic inputs for Experience Analytics privacy and redaction tests.
+636fe142011b4290408cc64d510c012593d5b8ee:Tests/BugCapsuleTests/ExperienceTestKit.swift:generic-api-key:9
+636fe142011b4290408cc64d510c012593d5b8ee:Tests/BugCapsuleTests/ExperiencePrivacyPerfTests.swift:generic-api-key:302
+636fe142011b4290408cc64d510c012593d5b8ee:Tests/BugCapsuleTests/ExperiencePrivacyPerfTests.swift:generic-api-key:318
+636fe142011b4290408cc64d510c012593d5b8ee:Tests/BugCapsuleTests/ExperiencePrivacyPerfTests.swift:stripe-access-token:811
+636fe142011b4290408cc64d510c012593d5b8ee:test-fixtures/experience/privacy-vectors.json:generic-api-key:4829
+636fe142011b4290408cc64d510c012593d5b8ee:test-fixtures/experience/privacy-vectors.json:stripe-access-token:280
+636fe142011b4290408cc64d510c012593d5b8ee:test-fixtures/experience/privacy-vectors.json:stripe-access-token:487
