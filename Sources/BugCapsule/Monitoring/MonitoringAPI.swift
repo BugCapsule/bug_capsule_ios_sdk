@@ -154,7 +154,10 @@ extension BugCapsule {
     /// Starts a screen load (`ui.load` transaction with TTID) for screens
     /// not shown through an observed navigation controller (modals, tabs).
     @MainActor
-    public static func screenWillAppear(_ name: String) { monitoring?.screenWillAppear(name) }
+    public static func screenWillAppear(_ name: String) {
+        monitoring?.screenWillAppear(name)
+        BugCapsuleExperience.onRouteDeclared(name, action: nil)
+    }
 
     /// Ends the current screen's time to full display (with
     /// `enableTimeToFullDisplayTracing`).

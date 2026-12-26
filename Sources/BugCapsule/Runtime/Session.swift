@@ -15,7 +15,7 @@ public struct CaptureResult: Sendable {
 }
 
 let sdkName = "bugcapsule-ios"
-let sdkVersion = "0.5.0"
+let sdkVersion = "0.5.1-preview.1"
 
 /// The running SDK: recording, capsule writing, uploads, remote config and
 /// replay setup. Integrations receive it in `setUp`. Thread-safe; UI work
@@ -100,6 +100,12 @@ public final class BugCapsuleSession: @unchecked Sendable {
     private(set) var remoteDisabled = false
     private var firstEventAcceptedAt: Date?
     private var firstCapsuleAcceptedAt: Date?
+    /// Collection consent (`BugCapsule.setCollectionEnabled`): false stops capture and monitoring.
+    private var collectionOn = true
+    /// The remote config in effect (cached or fetched), for Experience Analytics.
+    private var remoteSnapshot: RemoteCaptureConfig?
+    /// Experience Analytics, when the app started it (`BugCapsuleExperience.start`).
+    private var _experience: ExperienceController?
     /// Interaction dependencies (capsule-v2): installed adapters, capture
     /// bookkeeping and, in replay, the scheduler.
     let interactions: InteractionRuntime
@@ -174,6 +180,10 @@ public final class BugCapsuleSession: @unchecked Sendable {
     public var captureBinaryBodies: Bool { config.captureBinaryBodies }
     public var random: BugCapsuleRandom { lock.locked { _random } }
     var monitoring: Monitoring? { lock.locked { _monitoring } }
+    var experience: ExperienceController? {
+        get { lock.locked { _experience } }
+        set { lock.locked { _experience = newValue } }
+    }
 
     /// True while events are wanted: recording a capsule window, or feeding
     /// monitoring breadcrumbs (never in replay). Integrations check this
@@ -393,6 +403,16 @@ public final class BugCapsuleSession: @unchecked Sendable {
                 onEvent: { [weak self] in self?.noteAccepted(capsule: false) })
         }
         let store = try CapsuleStore(root: overrides?.storageDirectory ?? CapsuleStore.defaultRoot())
+        // Collection consent: the app's persisted choice wins over the config default.
+        let chosen = BugCapsule.resolveCollection(root: store.root, configDefault: config.collectionEnabled)
+        if !chosen || !lock.locked({ collectionOn }) {
+            lock.locked {
+                collectionOn = false
+                self.store = store
+            }
+            BugCapsuleLog.info("collection is off (setCollectionEnabled(false)): nothing is captured or sent")
+            return
+        }
         // Before monitoring reports what earlier processes left (crash-capsules §2).
         let journals = CrashJournals(root: store.root.appendingPathComponent("journal", isDirectory: true))
         journals.setAsideCurrent()
@@ -429,6 +449,7 @@ public final class BugCapsuleSession: @unchecked Sendable {
             self.outbox = outbox
             self.remote = remote
             _redactor = baseRedactor(remote: cached?.redactKeys ?? [])
+            remoteSnapshot = cached
             remoteDisabled = cached?.enabled == false
             captureBodies = config.resolvedCaptureNetworkBodies && (cached?.captureNetworkBodies ?? true)
             interactions.setDisabledAdapters(Set(cached?.disabledAdapters ?? []))
@@ -674,6 +695,7 @@ public final class BugCapsuleSession: @unchecked Sendable {
         // may be suspended or killed without another chance).
         if state == "paused" { lock.locked({ journal })?.flush() }
         monitoring?.onLifecycle(state)
+        experience?.onLifecycle(state)
         guard let remote = lock.locked({ remote }) else { return }
         if state == "resumed" {
             Task { [weak self] in
@@ -730,6 +752,9 @@ public final class BugCapsuleSession: @unchecked Sendable {
                 lock.locked { if lastFailure == failure { lastFailureEventId = eventId } }
             }
         }
+        experience?.onFailure(
+            eventId: eventId, traceId: link?.traceId ?? monitoring?.tracer.activeSpan?.traceId, capsuleId: capsuleId,
+            handled: true, kind: failure.kind == .assertion ? "assertion" : "exception", fatal: false)
         guard shouldCapture else { return eventId }
         let monitoringLink = link
         // Let the failure settle (follow-up events) before writing.
@@ -926,6 +951,8 @@ public final class BugCapsuleSession: @unchecked Sendable {
             link = CapsuleMonitoringLink(
                 eventId: eventId, traceId: m.tracer.activeSpan?.traceId, release: m.release, environment: m.environment)
         }
+        experience?.onFailure(
+            eventId: link?.eventId, traceId: link?.traceId, capsuleId: capsuleId, handled: false, kind: "crash", fatal: true)
         guard ok,
             let built = buildCapsule(failure: failure, labels: [:], crash: true, capsuleId: capsuleId, monitoring: link),
             built.problem == nil
@@ -996,9 +1023,12 @@ public final class BugCapsuleSession: @unchecked Sendable {
     /// Applies a freshly fetched config (kill switch, sampling, bodies,
     /// redaction, capsule size, monitoring fields) to the running session.
     func applyRemote(_ previous: RemoteCaptureConfig?, _ next: RemoteCaptureConfig) {
+        // Runs after the lock below is released (defers run in reverse order).
+        defer { experience?.onRemoteConfig() }
         monitoring?.applyRemote(next)
         lock.lock()
         defer { lock.unlock() }
+        remoteSnapshot = next
         remoteDisabled = !next.enabled
         // Clamped (also for a config built in code), so 2x can't overflow.
         maxCapsuleBytes = RemoteCaptureConfig.clampCapsuleBytes(next.maxCapsuleBytes)
@@ -1148,7 +1178,7 @@ public final class BugCapsuleSession: @unchecked Sendable {
             state = tokenError.code == .invalidToken ? .invalidToken : .unsupportedTokenVersion
         } else if !hasBackend {
             state = .notConfigured
-        } else if !config.enabled {
+        } else if !config.enabled || !lock.locked({ collectionOn }) {
             state = .disabled
         } else if rejected {
             state = .rejected
@@ -1173,7 +1203,11 @@ public final class BugCapsuleSession: @unchecked Sendable {
             reason = failure?.reason ?? failure?.message
             message = "the backend could not be reached; data is kept and retried"
         } else if state == .disabled {
-            message = config.enabled ? "capture is disabled by the project's remote configuration" : "capture is disabled (enabled: false)"
+            message =
+                !config.enabled
+                ? "capture is disabled (enabled: false)"
+                : !lock.locked({ collectionOn })
+                    ? "collection is off (setCollectionEnabled(false))" : "capture is disabled by the project's remote configuration"
         } else if state == .notConfigured, let backendRefusal {
             reason = "invalid_backend"
             message = "the backend config can't be used: \(backendRefusal); capsules are only saved on the device"
@@ -1344,6 +1378,7 @@ public final class BugCapsuleSession: @unchecked Sendable {
     // MARK: teardown (tests)
 
     func dispose() async {
+        experience?.dispose()
         let (remote, outbox, monitoring, journal) = lock.locked {
             () -> (RemoteConfigController?, UploadOutbox?, Monitoring?, CrashJournal?) in
             disposed = true
@@ -1377,6 +1412,71 @@ public final class BugCapsuleSession: @unchecked Sendable {
     func waitForQueuedWork() async {
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             queue.async(qos: .userInitiated, flags: .enforceQoS) { c.resume() }
+        }
+    }
+
+    // MARK: collection consent and Experience Analytics
+
+    var isCollectionEnabled: Bool { lock.locked { collectionOn } }
+
+    /// `BugCapsule.setCollectionEnabled`: false stops capture and monitoring
+    /// now and deletes what was queued or saved on the device; true takes
+    /// effect at the next launch when collection was off in this process.
+    func setCollectionEnabled(_ enabled: Bool) {
+        let (was, store, outbox, monitoring, experience) = lock.locked {
+            () -> (Bool, CapsuleStore?, UploadOutbox?, Monitoring?, ExperienceController?) in
+            let was = collectionOn
+            if !enabled {
+                collectionOn = false
+                stopRecordingLocked()
+            }
+            return (was, self.store, self.outbox, _monitoring, _experience)
+        }
+        // Persisted even before the store exists (during start, or in replay) so the next launch honors it.
+        if let root = store?.root ?? overrides?.storageDirectory ?? (try? CapsuleStore.defaultRoot()) {
+            BugCapsule.writeCollectionChoice(root: root, enabled)
+        }
+        if enabled {
+            if !was { BugCapsuleLog.info("collection turned on: capture and monitoring start at the next launch") }
+            return
+        }
+        monitoring?.disableCollection()
+        experience?.onCollectionDisabled()
+        if let outbox { Task { await outbox.purge() } }
+        if let store { queue.async { store.clearSavedCaptures() } }
+        if let crashJournals = lock.locked({ crashJournals }) {
+            queue.async { FileIO.deleteQuietly(crashJournals.root) }
+        }
+    }
+
+    /// Experience Analytics may collect: collection on, `enabled`, not replaying, not stopped.
+    var experienceCollecting: Bool {
+        lock.locked { collectionOn && config.enabled && _engine == nil && !disposed }
+    }
+
+    /// The project config as Experience Analytics sees it; nil without a backend.
+    func experienceRemoteView() -> EaRemoteView? {
+        lock.locked {
+            guard remote != nil else { return nil }
+            let snap = remoteSnapshot
+            var fresh = false
+            if let snap {
+                let age = epochMs() - snap.fetchedAtMs
+                fresh = age >= 0 && age < max(snap.configTtlSeconds, 30) * 1000
+            }
+            return EaRemoteView(
+                fresh: fresh, fetchedThisSession: configFetchedAt != nil, enabled: snap?.enabled ?? true,
+                rejected: credentialRejected, block: snap?.experience)
+        }
+    }
+
+    /// The capsule capture decision of this session (`sampling.capsule.decision`).
+    var experienceCaptureDecision: String {
+        lock.locked {
+            if _engine != nil { return "replaying" }
+            if !config.enabled || !collectionOn || killed { return "disabled" }
+            if recording { return "scheduled" }
+            return mode == .production ? "sampled_out" : "not_recording"
         }
     }
 

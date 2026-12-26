@@ -27,6 +27,7 @@ bugcapsule regress ─► runs in CI from now on
 - [Monitoring](#monitoring)
 - [Emergency recovery (feature guards)](#emergency-recovery-feature-guards)
 - [Privacy](#privacy)
+- [Experience Analytics (opt-in, unreleased)](#experience-analytics-opt-in-unreleased)
 - [Going to production](#going-to-production)
 - [Limitations](#limitations)
 - [Demo app](#demo-app)
@@ -630,6 +631,74 @@ under innocuous key names, or binary bodies (recorded only with
 `captureBinaryBodies: true`). Inspect real capsules with
 `bugcapsule inspect` before a wider rollout. More:
 [Privacy and redaction](https://docs.bugcapsule.com/privacy.html).
+
+Consent: `BugCapsule.setCollectionEnabled(false)` stops capture, monitoring
+and Experience Analytics, sends nothing more, and **deletes what was queued or
+saved on the device, including saved capsules and crash journals**. You can call it before `start`. The choice is persisted
+and wins over `BugCapsuleConfig.collectionEnabled` (default `true`).
+`setCollectionEnabled(true)` takes effect at the next launch if collection was
+off in this process.
+
+## Experience Analytics (opt-in, unreleased)
+
+Product analytics for screens, taps and funnels, with optional masked visual
+recording. It is off unless the app calls `start()`, the user grants
+`analytics` consent, and the project's remote config enables it. A backend
+that doesn't send the `experience` block keeps it off. It is separate from
+capsules and monitoring: its own session id (linked to monitoring through
+`monitoringSid`), its own queue and its own consent.
+
+```swift
+BugCapsuleExperience.setConsent(analytics: true, recording: false) // from your consent UI
+BugCapsuleExperience.start(BugCapsuleExperienceOptions())          // after BugCapsule.start
+BugCapsuleExperience.setScreenName("Checkout/Payment")             // kept as written (spaces, case); ids become :id, secrets :redacted
+BugCapsuleExperience.track("coupon_applied", ["plan": "pro"])     // keys must be on the project allowlist
+BugCapsuleExperience.outcome("checkout_completed", status: .success)
+BugCapsuleExperience.identify(userId)                              // forward only; earlier events stay anonymous
+BugCapsuleExperience.reset()                                       // logout: new session and device id; events still buffered are dropped
+BugCapsuleExperience.stop()                                        // stops and deletes the unsent queue
+```
+
+| Capability | iOS support |
+|---|---|
+| UIKit screens | Automatic from the top view controller, named by `BugCapsuleRouteNaming` or the class name. `setRoute`, `observe(_:)` and `screenWillAppear` names take precedence. |
+| SwiftUI screens | `.bugCapsuleRoute("…")` or `setScreenName`. Hosting controllers are never named automatically. |
+| Taps, double taps, long presses, swipes | Automatic in every app window (keyboard windows excluded) through a passive recognizer that never delays, cancels or blocks touches. `BugCapsuleWindow` is not needed. |
+| Element keys | `id/<accessibilityIdentifier>`, otherwise a structural path of UIKit classes (`id/cart.list>UIControl[1]`). For SwiftUI, use `.bugCapsuleElement("checkout.pay")`. Text is never part of a key, and labels are sent only when the project and the app both enable `elementText` (never for inputs or masked views). |
+| Keys, names and values | Normalized on the device with the backend's own rules (shared test vectors), so iOS, Android and the server agree: screen names keep spaces and case, ids become `:id`, and card numbers (any grouping or digit script), passwords, one-time codes, emails, phone numbers and API keys become `:redacted` in keys and `[REDACTED]` in property values, before any length cut; after a secret name (`password`, `pin`, `token`, …) and a separator the value is redacted whatever the spelling. Labels and event or outcome names carrying a secret are not sent. App `redactKeys` and `redactPatterns` also apply to labels and property values. |
+| Rage-tap exemptions | `BugCapsuleExperience.markRepeatable(view)`, `.bugCapsuleRepeatable("…")`. `UIStepper` is exempt automatically. |
+| Scroll depth | `UIScrollView` (including table and collection views), reported once scrolling settles. SwiftUI `ScrollView` is backed by `UIScrollView` and is detected the same way, but no test covers it yet. |
+| Errors, crashes, hangs | Linked to the monitoring event id, trace id and capsule id. Hangs come from the existing app-hang tracker (`kind: hang`) and are reported once the main thread responds, with the duration measured from the main run loop's last activity (a hang that ends in the app being killed is not reported to Experience Analytics). A crash seals the session to disk for upload at the next launch. |
+| Background and foreground | The same session continues within the project's background timeout (default 30 s), including a return from an external payment app. After that, a continuation session starts. |
+| Visual recording | Key window only, at most 2 fps and only on change, 480 px wide JPEG. Labels, text fields and views, secure entry, image views, `WKWebView`, AV/Metal/GL/SpriteKit/SceneKit/AR/PDF views, views that draw their own content (`draw(_:)`, bitmap or vector `CAShapeLayer` paths, text, replicator, emitter and compositing-filter layers), pickers, all SwiftUI content and views you pass to `BugCapsuleExperience.mask(_:)` / `.bugCapsuleMask()` are painted over before encoding. A frame whose masks can't be computed is dropped. The keyboard and all other windows are never recorded. |
+| Custom-drawn content | Any view whose class overrides `draw(_:)`, has bitmap layer contents, or carries text or custom-drawn sublayers is masked as a whole (fail closed), so text a custom view draws itself is never recorded. Plain containers with background colors stay visible. Navigation and tab bars are not masked as a whole; their titles and icons are. |
+| Not supported | Input autocapture (`inputs`) is not implemented. Recording of non-key windows is not supported. macOS has the engine and API, but no autocapture or recording. |
+
+The main thread only captures: a tap's element key, class and label, a screen
+name and `track`/`outcome` values are copied and cut to 1,025 UTF-16 units, then
+queued. Every privacy rule, the normalization and `screenNameMapper` run on the
+SDK's background queue. Each event has a 250 ms scrub budget there (CPU time of
+that queue's thread, so a busy device does not use it up): properties
+that would start after it are dropped (never sent unscrubbed), and a screen or
+element key that runs past it drops the event. A wall-clock backstop of
+1,000 ms per event applies the same way when the queue's thread is starved.
+Drops are counted locally (`ea_props_dropped_budget` in the SDK log). Raw
+values stay in memory until they are scrubbed; they are never stored or sent
+before that. The scrub never holds a lock the main thread takes: `status`,
+taps and screen changes read a published snapshot and cost microseconds while
+the queue works. At most 512 data events (`track`, `outcome`, screens, taps,
+swipes, scrolls) wait on the queue; more are dropped and counted
+(`ea_events_dropped_queue_full`). Lifecycle, consent and stop are never dropped.
+
+Uploads go to `/v1/experience/batch` and `/v1/experience/recording` off the
+main thread, from a bounded on-disk queue. Options control the limits
+(`queueMaxBatches`, `queueMaxBytes`, `queueMaxAge`, `chunkQueue*`). Retries
+use exponential backoff with jitter and honor `Retry-After` (seconds or an HTTP date, capped at one day).
+`recordingWifiOnly` holds recordings until the device is on an unmetered
+network. Withdrawing consent, `stop()`, collection off, the project kill
+switch or a `403` from the backend each stop capture and delete what is queued.
+A `404` (a backend without Experience Analytics) turns it off for the process
+and keeps the queue.
 
 ## Going to production
 

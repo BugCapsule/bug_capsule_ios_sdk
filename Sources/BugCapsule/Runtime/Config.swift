@@ -64,6 +64,12 @@ public struct BugCapsuleConfig: @unchecked Sendable {
     public var mode: CaptureMode?
     /// Local master switch. The backend kill switch can also disable capture.
     public var enabled: Bool
+    /// Whether data is collected before the app called
+    /// `BugCapsule.setCollectionEnabled` (consent). Once the app called it,
+    /// the persisted choice wins over this default. Default true (unchanged
+    /// behavior). Set it on the config value before `start` (it is not an
+    /// init parameter, so the existing initializer is unchanged).
+    public var collectionEnabled: Bool = true
     /// Explicit backend URL + ingest key (self-hosted / advanced). Wins over `token`.
     /// Must be https (plain http only to localhost, 127.0.0.0/8, [::1] or
     /// 10.0.2.2) with an ingest key, never a `bcs_` secret key; otherwise it

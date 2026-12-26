@@ -238,7 +238,8 @@ final class Monitoring: @unchecked Sendable {
         let tracker = AppHangTracker(
             threshold: threshold, mainThread: NativeCrashHandler.currentThreadPort,
             isForeground: { [weak self] in self?.lock.locked { self?.foreground ?? false } ?? false },
-            onHang: { [weak self] samples in self?.captureAppHang(samples, threshold: threshold) })
+            onHang: { [weak self] samples in self?.captureAppHang(samples, threshold: threshold) },
+            onHangEnd: { [weak self] seconds in self?.session?.experience?.onHang(durationMs: Int((seconds * 1000).rounded())) })
         lock.locked { hangs = tracker }
         tracker.start()
     }
@@ -258,6 +259,17 @@ final class Monitoring: @unchecked Sendable {
             CrashOwnership.release(.sdk)
         }
         if let box { Task { await box.close() } }
+    }
+
+    /// Collection consent withdrawn: nothing more is stored or sent, queued events are deleted.
+    func disableCollection() {
+        let box: UploadOutbox? = lock.locked {
+            pending = []
+            pendingBytes = 0
+            return outbox
+        }
+        stop()
+        if let box { Task { await box.purge() } }
     }
 
     // MARK: lifecycle

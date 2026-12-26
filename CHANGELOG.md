@@ -1,3 +1,175 @@
+## 0.5.1-preview.1
+
+- Experience Analytics privacy scrub: a property, label, screen name or route
+  value with a long chain of key words before a mark (for example
+  `authorization-…-authorization=>` and a run of invisible characters) is now
+  scrubbed in linear time at the 1,024-unit cap (up to 26 ms per value
+  before). The scrubbed output is unchanged.
+- Experience Analytics rows: a tap inside a `UITableView` or `UICollectionView`
+  cell now names the row with one template key for every row
+  (`…>UITableViewCell[*]`, and a control inside the cell keeps its own path
+  below that step), flagged `element.repeated`. The key never holds a row
+  position, an index path, a per-row accessibility identifier or text, so
+  heatmaps of lists are no longer split by cell reuse. SwiftUI `List` rows that
+  UIKit hosts in cells are flagged too and get the same template key: a
+  `bugCapsuleElement` name inside a list row is not used as the key, so a
+  per-row name (`row-\(id)`) never reaches analytics. Outside lists the name is
+  the key, as before. SwiftUI's internal (mangled) class names appear as
+  `SwiftUI` in keys, and a key longer than the 200-unit cap keeps the steps
+  nearest the element behind a short stable hash of the rest, so controls in
+  one row (title, favourite, buy) keep distinct keys.
+- Experience Analytics heatmaps on scrolling screens: a tap, double tap or long
+  press inside a vertical scroll view (table, collection with a vertical layout,
+  scroll view, SwiftUI `ScrollView`) now carries its document position
+  (`pos.docY` and `view.scrollY`/`docH`), so the dashboard can place it below
+  the first screen. Taps on fixed bars carry none, as before. `ui.scroll`
+  reports the scroll view's own height and sends `docH` only for vertical
+  scrolls. A rotation or a layout-direction change (including a
+  `semanticContentAttribute` override on the screen's root view) shows in the
+  next event's layout at once. The new values are numbers only; no text is
+  read.
+- **New core consent API:** `BugCapsule.setCollectionEnabled(_:)` and
+  `BugCapsule.isCollectionEnabled`, plus `BugCapsuleConfig.collectionEnabled`
+  (default `true`, so default behavior is unchanged). The switch can be called
+  before `start`, and the choice is saved on the device even before the SDK has
+  opened its storage. It wins over the config default at every later launch.
+  **`setCollectionEnabled(false)` deletes data on the device:** saved and queued
+  capsules, crash journals, queued monitoring events and Experience Analytics
+  data (including its device id). It also stops capture, monitoring and
+  Experience Analytics. `setCollectionEnabled(true)` after that takes effect at
+  the next launch.
+- Add opt-in Experience Analytics (`BugCapsuleExperience`), off by default and
+  inactive until the app calls `start()`, the user grants `analytics` consent
+  and the project's remote config enables it. It provides screen visits,
+  logical taps, double taps, long presses, swipes, scroll depth, navigation
+  (including back/pop), errors linked to monitoring events, traces and
+  capsules, app hangs, typed custom events and untrusted outcomes, plus
+  forward-only `identify`/`reset`. Taps are observed by a passive gesture
+  recognizer on the app's windows, so `BugCapsuleWindow` is not required.
+- Add optional masked visual recording (`recordingEnabled`, separate
+  `recording` consent, independently sampled). It captures the key window at
+  2 fps or less, only when the screen changes. Text, inputs, images, web,
+  video and SwiftUI content are painted over before encoding, and the
+  keyboard is never captured.
+- Experience Analytics privacy:
+  - Screen keys, element keys, names, labels and property values follow the
+    backend's canonical privacy rules, so iOS, Android and the server store
+    the same key for the same screen. Screen names keep their spaces and case
+    (`Order Details`, never `Order-Details`), are NFC-normalized and are sent
+    decoded, with `routeMode: "native"`. Plain names keep `#` and `?` as text.
+  - Secrets are redacted on the device: card numbers in any grouping or
+    digit script (Arabic-Indic, Persian, full-width), also behind two
+    percent-encodings; password-like tokens; named one-time codes; emails;
+    phone numbers; and API keys. They become `:redacted` in keys and
+    `[REDACTED]` in property values and labels, always before the length
+    cut. An integer property that is a card number becomes `[REDACTED]`.
+    Event and outcome names that carry a secret are not sent. Ordinary names
+    such as `Cart (3)`, `Wallet: $25.00` or `Step 2: Payment` are kept.
+  - A secret-named `name=value` pair (`password=…`, `pin=…`, `sms.code=…`)
+    keeps its name and loses its value: `id/password=:redacted` in keys,
+    `password=[REDACTED]` in labels and property values. A bare name such as
+    `password` is kept, and a value that is already redacted is left as is.
+    Secrets are found by position, not spelling: after a secret name (also
+    `csrf`, `xsrf`, `refresh`, `access`, `sig`, `signature`, `key`), any
+    separator run with a mark (`:`, `=`, `：`, `＝`, `->`, `=>`, quotes,
+    spaces, index groups such as `user[password]`, percent-encoded or not)
+    redacts the rest of the key segment, or the next value in text.
+    Digits glued to a secret name (`pin1234=…`, `otp_1=…`, `token-３=…`)
+    do not hide it; names such as `v2=3`, `page2=5` and `id1=7` are kept.
+  - In labels and property values, an unquoted secret value ends before the
+    next secret pair (`password=x/token="v"` becomes
+    `password=[REDACTED]/token="[REDACTED]"`), and a value that ends in a
+    mark right before a quoted string takes that string too, so a marker is
+    never followed by a quoted secret. App `redactKeys` pairs follow the same
+    boundary.
+  - An auth scheme word inside a value (`mode=Bearer x`, `x/Basic y`) never
+    hides the token after it. Punctuation or a string prefix before a quoted
+    secret (`password=("x")`, `{"password": ["x"]}`, `password=r"x"`,
+    `password = @"x"`) no longer hides it, also for app `redactKeys`. `|`,
+    `+`, `#`, `?`, tab and every invisible format character (also outside
+    the BMP) end a value before the next secret pair.
+  - A label or property value longer than 1,024 UTF-16 units is sent as
+    `[REDACTED]`; screen and element keys are cut to 1,024 units before they
+    are normalized (and to 200 after, as before). Normalization is linear:
+    an adversarial value costs at most a few milliseconds on the Experience
+    queue (it took seconds on long digit/separator runs before).
+  - The main thread only captures: tap keys, classes and labels, screen
+    names (also from view controller classes) and `track`/`outcome` values
+    are copied, cut to 1,025 UTF-16 units and queued. Every rule, the
+    normalization and `screenNameMapper` run on the Experience queue, which
+    gives each event a 250 ms scrub budget (the thread's CPU time, so a busy
+    device does not use it up). Properties that would start
+    after the budget is spent are dropped, never sent unscrubbed; a screen or
+    element key that runs past it drops the event. A wall-clock backstop of
+    1,000 ms per event drops the same way when the thread is starved. Drops
+    are counted locally (`ea_props_dropped_budget` in the SDK log).
+  - The scrub runs outside the Experience engine's lock. `status`, tap
+    capture and screen changes on the main thread read a published snapshot,
+    so a slow event no longer blocks them (they waited seconds before). At
+    most 512 data events wait on the queue; more are dropped and counted
+    (`ea_events_dropped_queue_full`); lifecycle, consent and stop are kept.
+  - Free-text, label and key rules no longer backtrack on runs of U+FEFF or
+    of adjacent `[REDACTED]` markers (seconds before, linear now). Output is
+    unchanged.
+  - `Authorization` values, emails and `otp`/`pin`/`cvv`/`code` numbers are
+    matched without backtracking over runs of spaces, quotes, dots or
+    invisible characters after the name (up to 1.6 s on a 1,024-unit value
+    before, a few milliseconds now). Output is unchanged.
+  - A separator such as `≠` and its decomposed form (`=` + U+0338) are now
+    kept apart, so a pair is redacted the same way whatever came earlier in
+    the value.
+  - Pair detection no longer backtracks over soft hyphens or `_ . -` runs,
+    and element keys no longer rescan long runs of spaces, NBSP or ZWSP: a
+    1,024-unit value costs a few milliseconds instead of seconds. Output is
+    unchanged.
+  - Authorization schemes (`Bearer`, `Basic`, `Token`, `Digest`, `ApiKey`,
+    any casing) redact only a token-shaped value (a digit, `+/=_-`, mixed case
+    or 20+ characters), so `Token balance` and `Basic Settings` are kept;
+    after an `Authorization` name in any spelling the value is redacted.
+  - A card written in one digit script glued to digits of another is found,
+    also when its groups are separated by HTML or JS whitespace escapes
+    (`&nbsp;`, `&#32;`, `\u0020`, …).
+  - Invisible format characters (RLM, LRM, ZWSP, WJ, ALM, BOM) around a
+    separator no longer hide a value; encoded separators (`&#61;`, `&colon;`,
+    `\u003d`, …), `name:/value` and values behind three percent-encodings are
+    caught too.
+  - When an app rule redacts a pair the shared rules did not, the whole value
+    (a quoted value with its quotes) is redacted; a marker is never followed
+    by the value it hides.
+  - An element label that carries a secret is no longer sent (the server
+    drops it); other labels are cut at 40 characters without splitting a
+    marker.
+  - App `redactKeys` and `redactPatterns` apply to Experience labels and
+    property values; the built-in device auth-scheme rule does not (the
+    shared rule above replaces it there). Crash, capsule and network
+    redaction is unchanged.
+  - Keys and values are stable when sent again: the length cut never splits
+    a `:redacted`, `[REDACTED]` or `:id` marker, element keys are trimmed of
+    Unicode spaces, URL-shaped screen keys keep `%23` and `%3F` encoded, and
+    only allow-listed HTML tags count as web fallback keys.
+  - Withdrawing `analytics` consent also deletes the device id. A withdrawal
+    made before `start()` is saved at once and deletes what an earlier run
+    queued.
+  - `identify` called before the project config is known applies only to
+    later events and always emits `identity.identify`.
+  - `reset()` called before the project config is known drops every event
+    buffered so far (reported in the session's `dropped` count) and rotates
+    the device id, so nothing from the previous user reaches the next
+    user's session.
+- Recordings mask any view that draws its own content: `draw(_:)` overrides,
+  bitmap layer contents, text, vector shape paths (`CAShapeLayer`, so text
+  drawn as glyph outlines), replicator and emitter layers, and layers with a
+  compositing filter. Navigation and tab bars on iOS 26+ no longer turn the
+  whole frame gray, and the selected-tab lens is recorded as a masked box
+  instead of a black block. Gradients and plain backgrounds stay visible.
+- App hangs report the measured hang duration to Experience Analytics (was
+  the 2 s detection threshold), measured from when the main run loop last
+  ran rather than from the watchdog's next check.
+- Experience Analytics uploads honor `Retry-After` given as seconds or as an
+  HTTP date, capped at one day.
+- `RemoteCaptureConfig.experience` exposes the project's `experience` block.
+  When the backend omits it, the cached config is byte-identical to before.
+
 ## 0.5.0 — 2026-12-18
 
 - Distinguish failure scenarios within a session. Check coverage before sending queued recordings. Older servers continue to receive uploads.

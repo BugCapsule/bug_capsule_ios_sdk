@@ -1,0 +1,5256 @@
+{
+ "_about": [
+  "Shared privacy and screen-key vectors (EA-10f; decisions D40, D44, D45, D46). Synthetic strings only.",
+  "The backend is the canonical normalizer (src/experience/privacy.ts); SDKs mirror these results before sending.",
+  "secretNames / secretRoutes: normalizeScreenKey must give :redacted for the name or the secret segment.",
+  "keptNames: normalizeScreenKey must give the input unchanged except ids → :id (none of these is redacted).",
+  "redactionCounts: how many redactions the backend counts for the input on that surface (an already-redacted value counts 0). routes: normalizeScreenKey(input, routeMode) must equal expected. elementKeys: normalizeElementKey. propertyValues: scrubText (cut at 256 after redaction) / sensitive. numericPropertyValues: the stored value of an integer prop. deviceModels: the stored session.device.model (null = dropped)."
+ ],
+ "version": 9,
+ "rules": {
+  "whitespace": "Every run of Unicode whitespace (incl. NBSP U+00A0, U+2000-U+200B, U+202F, U+205F, U+3000, tabs) becomes one ASCII space; trimmed.",
+  "decoding": "Percent-decode valid UTF-8 sequences (an encoded / stays %2F), then Unicode NFC. Case is preserved.",
+  "urlShaped": "A route is URL-shaped when it starts with /, #/, #!/ or a scheme (x://). Only then are ? and # URL syntax.",
+  "hashRoutes": "routeMode hash, or (no routeMode) a fragment starting with / or !/: the fragment (minus !, minus its query) is the path. routeMode path or native: the fragment is dropped.",
+  "length": "EA-10h: keys (screen and element) are at most 200 UTF-16 code units (JS/Dart/Kotlin String.length, Swift utf16.count). Cut at 200 without splitting a surrogate pair, then drop trailing spaces (and a trailing / for screen keys). Normalizing a stored key again returns it unchanged.",
+  "secretPairs": "D51 (EA-10i): in element keys, screen-key segments and property values, the value of name=value (name [A-Za-z0-9_.-]{1,64}; the value runs to whitespace or one of / > & , ; ] ) \" ' # ? =) becomes :redacted (keys) or [REDACTED] (text) when the name, or its last -/_/. part, is a secret name: contains password, passwd, token, secret, apikey (api_key), authorization, cookie, cardnumber, creditcard, privatekey, sessionid, credential, accesskey or clientsecret (case and - _ . ignored), or is exactly pin, pan, otp, ssn, cvv, cvc, passcode, iban, jwt, pwd, pass, code, auth, session, sid or card. A bare name without = is kept (D45). A value already [REDACTED] or :redacted is kept and is not counted as a redaction (see redactionCounts).",
+  "pairSpellings": "D53 a: the pair rule also takes a name followed by [..] index groups (user[password], password[0]; a group content is checked as a name too), the separators == and full-width U+FF1D (spaces allowed around =, ==, U+FF1D) and a tight : (no space: password:hunter2x), and a value quoted with \"...\" or '...' (spaces inside; the quotes stay around the marker). When a pair is not secret, scanning continues from its value. The semantic prefixes (testid, bc, action, key, id, type, role) are not secret names, so testid:x is left to the other rules.",
+  "d57": "D57 (EA-10k, v6), replaces the spelling list of pairSpellings. A name is a run of 1-64 letters, digits, _ . - or U+00AD (checked after NFKC with U+00AD removed; secret when it, its last -_. part, or an index group is a secret name), then optional [index] groups (not [REDACTED]; content without whitespace, brackets, = : U+FF1A U+FF1D), then a separator run of 1-6 characters that are not letters, digits, /, >, newline, [ or ] (-> and => count as two characters; a run never takes the : of :redacted or :id) holding at least one mark: : = U+FF1A U+FF1D -> =>. The value starts after the last mark. Keys: in element keys the rest of the segment up to / or >, in screen-key segments the rest of the segment, becomes :redacted. Text (props, labels): skip spaces and an optional backslash before a quote; a closed quote takes the quoted value (quotes and their backslashes stay around [REDACTED]); otherwise (also after an unclosed quote) the next token up to whitespace or , ; & ) ] } \" ' (after an Authorization name, or when that token is an auth scheme word, the next token too). Not redacted: a bare name, a value that is only markers and punctuation, and in keys only a semantic prefix (testid bc action key id type role) before a tight : with no index (key:checkout; key:abc123 in a prop is redacted). After a non-secret name scanning resumes at its value. Keys also redact an Authorization name in any code spelling (quotes, backslashes, ], [, then optional : = , => ->) up to the end of the segment, and with no separator only before a known scheme word (Authorization Settings stays), and an auth scheme word before a token-shaped value (id/Basic dXNlcjpwYXNz -> id/Basic :redacted). Text: the Redactor rules apply after the pair pass (scheme words case-insensitive, Authorization context in code spellings). Element keys use the twice-decoded key when it reveals a card, a pair or a scheme token.",
+  "d62": "D62 (EA-10o, v9). (a) Text: the token taken after an auth scheme word or an Authorization name chains: while the token just taken is, or ends in (after a non-alphanumeric), a scheme word (bearer basic token digest apikey negotiate ntlm dpop hawk), the next whitespace-separated token goes too (Authorization=x mode=Bearer t -> Authorization=[REDACTED]; password=x/Bearer t -> password=[REDACTED]). The shared Redactor runs its token-shaped scheme rule before the Authorization rule. (b) Gap P: between the mark (after spaces/Cf) and an opening quote, up to 3 characters from ( [ { - may sit, the last of which may instead be one string prefix letter r u b f (any case) directly before the quote; they stay and the quoted value is redacted (password=(\"x\") -> password=(\"[REDACTED]\"); {\"password\": [\"x\"]}). The Redactor also accepts a key and a value quoted with escaped quotes (backslash-quote) and default-ignorables inside => -> (=Cf>). (c) Screen keys are normalized in linear time; the routes row with 7600 slashes must take < 100 ms. (b2, resolution) the characters allowed before the opening quote are any punctuation except , ; & quotes and backslash (up to 3), or up to 2 of them and one r/u/b/f letter right before the quote. (f) A property value, label or URL property longer than 1,024 UTF-16 units is replaced whole by [REDACTED] before any rule runs; keys are cut to 1,024 units (not splitting a surrogate pair) before their scrub and to 200 after it, as before. (h) The D60 boundary characters are / = : > ; | + # ? tab and any Cf code point (astral ones included, tested by code point).",
+  "d60": "D60 (EA-10n, v8), text only (props, labels): an unquoted value token ends before (i) a quote, whitespace or , ; & ) ] } as before, or (ii) a run of one or more / = : > ; or default-ignorable characters that is followed by a secret name (the d57/d58 h name test) and a separator run holding a mark: the value ends at the start of that run (a value cut to nothing is not redacted). Fail closed: an unquoted value (including a scheme token) that ends in a mark (= : U+FF1A U+FF1D => ->) followed, through spaces or Cf, by a closed quote takes that quoted string too (password=xtoken=\"v\" -> password=[REDACTED]). Exceptions, where the quote is not taken: it is a quoted secret name followed by a separator (the key of the next pair, redacted on its own), or the closing quote comes right after a mark (it opens the next value). The shared Redactor applies the same tail to Bearer/Basic/Token/Digest/ApiKey and Authorization tokens that end in =. In element keys, a > that is part of => or -> does not end the value. The password-like token pass keeps an escaped closing quote (a backslash and a quote) before its marker as it keeps a plain one. Scanning then continues at the cut, so the next pair is redacted on its own, quotes included. The same stop applies to the token taken after an auth scheme word or an Authorization name. Invariant: no output has a marker followed (through backslash, spaces or Cf) by a quote and then text of a secret value.",
+  "d58": "D58 (EA-10l, v7), on top of d57. (a) Default-ignorable characters (Unicode Cf: RLM U+200F, LRM U+200E, ZWSP U+200B, WJ U+2060, ALM U+061C, BOM U+FEFF, ...) may appear anywhere in the separator run and do not count toward its 6 units; in text the value starts after spaces and Cf characters, so a Cf is never the value. (b) A value that starts with / (after spaces and Cf): in element keys the / stays and the value is the next segment, up to the following / or >; in screen keys a segment that ends in a secret name and its separator run makes the next non-empty segment :redacted; in text the token already includes the /. (c) Encoded marks are separator units and marks: &#61; &#x3d; &equals; \\u003d \\x3d &#58; &#x3a; &colon; \\u003a (hex digits and x in any case). (c') A pair hidden behind three percent-encodings is found: element keys use the deepest of up to three decodings that reveals a card, a pair or a key scheme; text uses the thrice-decoded value when it reveals a pair (else the D49 twice/once choice); screen segments that still hide one are :redacted whole. A value in text, after a non-quote start, runs to whitespace or , ; & ) ] } \" ' and default-ignorables never end it. (g) Card detection treats the HTML/JS whitespace escapes &nbsp; &#32; &#160; &#x20; &#xa0; \\u0020 \\u00a0 \\x20 (hex in any case) as separators, each one separator character of the 1-3 rule; digits inside an escape are never a card group. (h) Before the secret-name check, a trailing run of digits (ASCII or any Unicode Nd, after NFKC), optionally preceded by _ or -, is removed from the name and from index-group names: pin1234=5678, password2: x, otp_1=9, token-３=abc are pairs; v2=3, page2=5, id1=7 are not; a bare pin1234 is not a pair (other token rules may still apply). The shared Redactor strips it the same way before its key test. Glued non-ASCII-digit OTPs stay a residual (D50, D58 d).",
+  "d56": "D56 (EA-10k, v6). (a) Digit groups for cards are runs of one digit script: where the script changes (the code point of its zero differs) a new group starts, so 456 + four Arabic-Indic groups is checked as the card it holds, in one pass. (b) Secret names add exactly refresh, access, sig and key, and anything containing csrf, xsrf or signature (refresh_token, access_token, apikey, client_secret were already covered by token/apikey/secret). Bare words stay (D45). (c) A hash route ends at a further # (in-route anchor) as at ?; a plain screen name whose result would be URL-shaped keeps the first character encoded (%23, or %3A after a scheme name); the password-like token pass in text splits tokens at whitespace and at /. (d) labels: see labels.",
+  "authSchemes": "D53 (EA-25 P3-2), one rule for SDKs and the backend. After an Authorization or Proxy-Authorization name (\":\" or \"=\", optional quotes) the scheme and whatever value follows are always redacted, and a secret-named pair whose value starts with a scheme takes the scheme and its token as one value (Proxy-Authorization=Basic abcdefgh -> Proxy-Authorization=[REDACTED]). Elsewhere: Bearer, Basic, Token, Digest or ApiKey (as written, capitalized or upper case) followed by whitespace and a value of 8+ characters from [A-Za-z0-9._~+/=-] is redacted (text: \"<scheme> [REDACTED]\"; a screen name holding it: :redacted) only when that value has a digit, one of + / = _ -, a lowercase letter directly followed by an uppercase one (base64), or is 20+ characters long. A plain word after the scheme is kept: Token balance, Digest emails, Basic Settings, Bearer instructions. Backend regex: \\b([Bb]earer|BEARER|[Bb]asic|BASIC|[Tt]oken|TOKEN|[Dd]igest|DIGEST|[Aa]pi[Kk]ey|APIKEY)\\s+(?=[A-Za-z0-9._~+/=-]*?(?:[\\d+/=_-]|[a-z][A-Z])|[A-Za-z0-9._~+/=-]{20})[A-Za-z0-9._~+/=-]{8,} (no i flag).",
+  "idempotence": "D53 c: normalize(normalize(x)) == normalize(x) with 0 new redactions, for screen keys (every routeMode), element keys and property values. Passes repeat until stable (at most 4); a cut drops a :redacted, [REDACTED] or :id it would split; element keys are trimmed of Unicode whitespace after decoding and after the cut; URL-shaped screen keys keep %2F, %23 and %3F encoded; adjacent [REDACTED] markers are one; a text token is judged per part between markers. See idempotence.",
+  "elementFallbacks": "EA-10h/D53 b: a whole element key <tag>[role]?:<8 lowercase hex>, where tag is one of a abbr area article aside audio b button canvas caption circle dd details dialog div dl dt em figure footer form g h1-h6 header i img input label li main nav ol option p path picture rect section select small span strong summary svg td textarea th tr ul use video and role is [a-z]{1,20}, without a card, is kept as is. Semantic prefixes (testid:, action:, key:, id:, bc:), digit-bearing or hyphenated tags never qualify. Other element keys: cards → :redacted, then per token (runs of [A-Za-z0-9@._%+-] of 4+): word-glued ids → word-:id, secrets → :redacted, ids → :id. Flutter type:<Widget>#<8 letters> and Android/iOS structural paths pass unchanged.",
+  "segments": "Split on /; each segment: secret → :redacted, then UUID/number/hex/opaque id → :id. Repeated and trailing slashes removed; empty → /; at most 200 characters.",
+  "card": "D44/D49: digit groups joined by separators of 1-3 non-letter, non-digit characters (any space, tab, dot, +, /, dash, en/em dash; runs of 4+ are accepted residual risk); any run of consecutive whole groups with 13-19 digits passing Luhn is a card. A plain 13-19 digit Luhn number too. Digits are any Unicode decimal digit (Nd: ASCII, Arabic-Indic U+0660-0669, Extended Arabic-Indic U+06F0-06F9, full-width U+FF10-FF19, …), mapped to ASCII 0-9 (position in their block of ten) before Luhn. Over-redacting ~10% of Luhn-valid 13-19 digit ids is accepted (fail closed).",
+  "doubleDecoding": "D49: secrets are looked for after percent-decoding up to twice (%2520 → %20 → space; %25C2%25A0 → NBSP), in keys, names, element keys and property values. Stored keys keep one decoding; a value found to hide a secret is stored decoded with the secret redacted.",
+  "truncation": "D49: redaction runs on the whole value before any length cut (property values 256, labels 40, names 100, screen keys 200, element keys 200, attribution 200, device fields). A cut may split the [REDACTED] marker, never a secret.",
+  "numbers": "D49: an integer property value whose decimal string is 13-19 digits and passes Luhn is replaced by the string [REDACTED]; other numbers stay numbers (see numericPropertyValues).",
+  "namedCode": "otp|pin|cvv|cvc|code|passcode, optional : = # and spaces, then 3-8 digits (anywhere); or one token otp|pin|cvv|cvc|code|passcode|verification|verify|2fa|mfa [-_ =:]? 3-8 digits.",
+  "tokens": "Per whitespace token: email, +phone (also +CC groups with spaces/dots/dashes, 9+ digits, anywhere), JWT, API-key prefixes (sk_/pk_/rk_ live|test, ghp, gho, ghs, github_pat, xox[abpr], bct, bcs, bci, AKIA).",
+  "spelledPassword": "p[a@4][s5$]{2}w[o0]rd or passwd, only when the token also has a digit, @ or $; never the plain word.",
+  "passwordLike": "D45: one token of 8+ characters with a letter, a digit and a symbol, where a symbol is anything but a letter, a digit or - _ . ~ / :.",
+  "deviceModel": "session.device.model only: an Apple machine id (iPhone|iPad|iPod|Watch|AppleTV|AudioAccessory|RealityDevice|Mac|MacBook|MacBookAir|MacBookPro|iMac|iMacPro|Macmini|MacPro then digits,digits) is kept as is; any other value is dropped (expected null) when the free-text rules would change it. sensitiveAsFreeText shows the general rule is unchanged. device.os and osVersion are not scrubbed.",
+  "freeText": "Property values and labels: the same rules, with matches replaced by [REDACTED]; a value is sensitive when anything was replaced."
+ },
+ "secretNames": [
+  {
+   "input": "Bearer abc123def456٤١١١ ١١١١ ١١١١ ١١١١",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "abc123def456٤١١١ ١١١١ ١١١١ ١١١١",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "456４１１１　１１１１　１１１１　１１１１",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "१२३4111 1111 1111 1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "۴۱۱۱۱۱۱۱۱۱۱۱۱۱۱۱12",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "csrf=abc123zz",
+   "expected": "csrf=:redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "xsrf=abc123zz",
+   "expected": "xsrf=:redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "x-xsrf-token=abc123zz",
+   "expected": "x-xsrf-token=:redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "refresh=abc123zz",
+   "expected": "refresh=:redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "refresh_token=abc123zz",
+   "expected": "refresh_token=:redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "access=abc123zz",
+   "expected": "access=:redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "access_token=abc123zz",
+   "expected": "access_token=:redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "sig=abc123zz",
+   "expected": "sig=:redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "signature=abc123zz",
+   "expected": "signature=:redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "requestSignature=abc123zz",
+   "expected": "requestSignature=:redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "key=abc123zz",
+   "expected": "key=:redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "data-key=abc123zz",
+   "expected": "data-key=:redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "apikey=abc123zz",
+   "expected": "apikey=:redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "client_secret=abc123zz",
+   "expected": "client_secret=:redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "Bearer abcdefghijklmnopqrst",
+   "expected": ":redacted",
+   "isSecretSegment": false
+  },
+  {
+   "input": "Bearer abc123def456",
+   "expected": ":redacted",
+   "isSecretSegment": false
+  },
+  {
+   "input": "Basic dXNlcjpwYXNz",
+   "expected": ":redacted",
+   "isSecretSegment": false
+  },
+  {
+   "input": "bearer QWxhZGRpbjpvcGVuIHNlc2FtZQ==",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "Token tok_live_abcdef",
+   "expected": ":redacted",
+   "isSecretSegment": false
+  },
+  {
+   "input": "ApiKey AKIAabcd1234",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "Code 482913",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "hunter2-Pa55word!",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "otp-482913",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "code_993311",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111-1111-1111-1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111 1111 1111 1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111111111111111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "jane.doe@example.com",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "Tr0ub4dor&3",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "P@ssw0rd",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "MyP@ss2024",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "s3cr3t!Value",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "Card 4111 1111 1111 1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "Card 4111-1111-1111-1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "pass:Pa55word",
+   "expected": "pass::redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "Pa55word",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "Pay with 4111111111111111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "otp is 482913",
+   "expected": ":redacted",
+   "isSecretSegment": false
+  },
+  {
+   "input": "Reset for jane.doe@example.com",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "Order for +20 100 123 4567",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "CANARY-SECRET-7f3a",
+   "expected": ":redacted",
+   "isSecretSegment": false
+  },
+  {
+   "input": "+201001234567",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc123",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "sk_live_ABCDEFGH1234",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "ghp_abcdefghijklmnop1234",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111.1111.1111.1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111+1111+1111+1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111/1111/1111/1111",
+   "expected": ":redacted/:redacted/:redacted/:redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111–1111–1111–1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111—1111—1111—1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111  1111  1111  1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111\t1111\t1111\t1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111 1111 1111 1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111 1111 1111 1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111 1111 1111 1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111　1111　1111　1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111%C2%A01111%C2%A01111%C2%A01111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111%201111%201111%201111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111 - 1111 - 1111 - 1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "3782-822463-10005",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "5555 5555 5555 4444",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "6011 1111 1111 1117",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "٤١١١ ١١١١ ١١١١ ١١١١",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "۴۱۱۱-۱۱۱۱-۱۱۱۱-۱۱۱۱",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "４１１１　１１１１　１１１１　１１１１",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "５５５５５５５５５５５５４４４４",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "٤١١١1111١١١١1111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "بطاقة ٤١١١ ١١١١ ١١١١ ١١١١",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "Card ４１１１　１１１１　１１１１　１１１１",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111%25C2%25A01111%25C2%25A01111%25C2%25A01111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "4111%25201111%25201111%25201111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  },
+  {
+   "input": "Card%25204111%25201111%25201111%25201111",
+   "expected": ":redacted",
+   "isSecretSegment": true
+  }
+ ],
+ "secretRoutes": [
+  {
+   "input": "/pay/4111-1111-1111-1111",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "/pay/4111 1111 1111 1111",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "/pay/4111111111111111",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "/pay/4111.1111.1111.1111",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "/pay/4111+1111+1111+1111",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "/pay/4111–1111–1111–1111",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "/pay/4111%C2%A01111%C2%A01111%C2%A01111",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "/pay/4111  1111  1111  1111",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "/pay/4111 1111 1111 1111",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "/pay/Card%204111%201111%201111%201111",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "/auth/hunter2-Pa55word!",
+   "expected": "/auth/:redacted"
+  },
+  {
+   "input": "/reset/otp-482913",
+   "expected": "/reset/:redacted"
+  },
+  {
+   "input": "/users/jane.doe@example.com",
+   "expected": "/users/:redacted"
+  },
+  {
+   "input": "/users/jane%40example.com",
+   "expected": "/users/:redacted"
+  },
+  {
+   "input": "/t/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc123",
+   "expected": "/t/:redacted"
+  },
+  {
+   "input": "/k/sk_live_ABCDEFGH1234",
+   "expected": "/k/:redacted"
+  },
+  {
+   "input": "/call/+201001234567",
+   "expected": "/call/:redacted"
+  },
+  {
+   "input": "/call/+20-100-123-4567",
+   "expected": "/call/:redacted"
+  },
+  {
+   "input": "/reset/hunter2-Pa55word",
+   "expected": "/reset/:redacted"
+  },
+  {
+   "input": "/pay/٤١١١ ١١١١ ١١١١ ١١١١",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "/pay/۴۱۱۱-۱۱۱۱-۱۱۱۱-۱۱۱۱",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "/pay/４１１１　１１１１　１１１１　１１１１",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "/pay/５５５５５５５５５５５５４４４４",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "/ar/الدفع/٤١١١ ١١١١ ١١١١ ١١١١",
+   "expected": "/ar/الدفع/:redacted"
+  },
+  {
+   "input": "/pay/4111%25C2%25A01111%25C2%25A01111%25C2%25A01111",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "/pay/4111%25201111%25201111%25201111",
+   "expected": "/pay/:redacted"
+  }
+ ],
+ "keptNames": [
+  {
+   "input": "key",
+   "expected": "key"
+  },
+  {
+   "input": "Access",
+   "expected": "Access"
+  },
+  {
+   "input": "Refresh",
+   "expected": "Refresh"
+  },
+  {
+   "input": "Signature",
+   "expected": "Signature"
+  },
+  {
+   "input": "API key",
+   "expected": "API key"
+  },
+  {
+   "input": "Sort key",
+   "expected": "Sort key"
+  },
+  {
+   "input": "Access granted",
+   "expected": "Access granted"
+  },
+  {
+   "input": "Refresh feed",
+   "expected": "Refresh feed"
+  },
+  {
+   "input": "Token balance",
+   "expected": "Token balance"
+  },
+  {
+   "input": "Token balances",
+   "expected": "Token balances"
+  },
+  {
+   "input": "Token history",
+   "expected": "Token history"
+  },
+  {
+   "input": "Digest emails",
+   "expected": "Digest emails"
+  },
+  {
+   "input": "Digest settings",
+   "expected": "Digest settings"
+  },
+  {
+   "input": "Basic Settings",
+   "expected": "Basic Settings"
+  },
+  {
+   "input": "Basic Membership",
+   "expected": "Basic Membership"
+  },
+  {
+   "input": "Bearer instructions",
+   "expected": "Bearer instructions"
+  },
+  {
+   "input": "ApiKey management",
+   "expected": "ApiKey management"
+  },
+  {
+   "input": "Home",
+   "expected": "Home"
+  },
+  {
+   "input": "ProductDetailScreen",
+   "expected": "ProductDetailScreen"
+  },
+  {
+   "input": "OrderConfirmation",
+   "expected": "OrderConfirmation"
+  },
+  {
+   "input": "Login",
+   "expected": "Login"
+  },
+  {
+   "input": "Sign in with Google",
+   "expected": "Sign in with Google"
+  },
+  {
+   "input": "Settings > Privacy",
+   "expected": "Settings > Privacy"
+  },
+  {
+   "input": "Step 2: Payment",
+   "expected": "Step 2: Payment"
+  },
+  {
+   "input": "Step 1 of 3",
+   "expected": "Step 1 of 3"
+  },
+  {
+   "input": "Checkout – Step 2 of 3",
+   "expected": "Checkout – Step 2 of 3"
+  },
+  {
+   "input": "Order #A12 Summary",
+   "expected": "Order #A12 Summary"
+  },
+  {
+   "input": "Cart (3)",
+   "expected": "Cart (3)"
+  },
+  {
+   "input": "Payment (Step 2)",
+   "expected": "Payment (Step 2)"
+  },
+  {
+   "input": "Product: iPhone 15 Pro",
+   "expected": "Product: iPhone 15 Pro"
+  },
+  {
+   "input": "Top 10 Deals!",
+   "expected": "Top 10 Deals!"
+  },
+  {
+   "input": "50% Off Sale",
+   "expected": "50% Off Sale"
+  },
+  {
+   "input": "iOS 18 Tips",
+   "expected": "iOS 18 Tips"
+  },
+  {
+   "input": "Level 3 - Boss",
+   "expected": "Level 3 - Boss"
+  },
+  {
+   "input": "Q4 Report",
+   "expected": "Q4 Report"
+  },
+  {
+   "input": "FAQ #1",
+   "expected": "FAQ #1"
+  },
+  {
+   "input": "Item 3 of 10",
+   "expected": "Item 3 of 10"
+  },
+  {
+   "input": "Address (2)",
+   "expected": "Address (2)"
+  },
+  {
+   "input": "Wallet: $25.00",
+   "expected": "Wallet: $25.00"
+  },
+  {
+   "input": "Account & Settings",
+   "expected": "Account & Settings"
+  },
+  {
+   "input": "2FA Setup",
+   "expected": "2FA Setup"
+  },
+  {
+   "input": "Reset password",
+   "expected": "Reset password"
+  },
+  {
+   "input": "Change Passcode",
+   "expected": "Change Passcode"
+  },
+  {
+   "input": "Forgot Password?",
+   "expected": "Forgot Password?"
+  },
+  {
+   "input": "password",
+   "expected": "password"
+  },
+  {
+   "input": "forgot-password",
+   "expected": "forgot-password"
+  },
+  {
+   "input": "passcode",
+   "expected": "passcode"
+  },
+  {
+   "input": "Sign in with Google",
+   "expected": "Sign in with Google"
+  },
+  {
+   "input": "الدفع",
+   "expected": "الدفع"
+  },
+  {
+   "input": "الخطوة 2: الدفع",
+   "expected": "الخطوة 2: الدفع"
+  },
+  {
+   "input": "عربة التسوق (3)",
+   "expected": "عربة التسوق (3)"
+  },
+  {
+   "input": "عربة التسوق (٣)",
+   "expected": "عربة التسوق (٣)"
+  },
+  {
+   "input": "تأكيد الطلب #A12",
+   "expected": "تأكيد الطلب #A12"
+  },
+  {
+   "input": "صفحة الدفع",
+   "expected": "صفحة الدفع"
+  },
+  {
+   "input": "تغيير كلمة المرور",
+   "expected": "تغيير كلمة المرور"
+  },
+  {
+   "input": "/checkout/shipping",
+   "expected": "/checkout/shipping"
+  },
+  {
+   "input": "checkout/shipping",
+   "expected": "checkout/shipping"
+  },
+  {
+   "input": "/checkout/payment",
+   "expected": "/checkout/payment"
+  },
+  {
+   "input": "/p/iphone-15-pro-max",
+   "expected": "/p/iphone-15-pro-max"
+  },
+  {
+   "input": "/c/summer-sale-2026",
+   "expected": "/c/summer-sale-2026"
+  },
+  {
+   "input": "/account/password",
+   "expected": "/account/password"
+  },
+  {
+   "input": "/forgot-password",
+   "expected": "/forgot-password"
+  },
+  {
+   "input": "/settings/passcode",
+   "expected": "/settings/passcode"
+  },
+  {
+   "input": "/ar/الدفع/الشحن",
+   "expected": "/ar/الدفع/الشحن"
+  },
+  {
+   "input": "/order/ord_8f3a91",
+   "expected": "/order/ord_8f3a91"
+  },
+  {
+   "input": "product/:id",
+   "expected": "product/:id"
+  },
+  {
+   "input": "الطلب ١٢٣",
+   "expected": "الطلب ١٢٣"
+  },
+  {
+   "input": "طلب رقم ١٢٣٤٥",
+   "expected": "طلب رقم ١٢٣٤٥"
+  },
+  {
+   "input": "سعر ٢٥٫٠٠",
+   "expected": "سعر ٢٥٫٠٠"
+  },
+  {
+   "input": "Step ٢ of ٣",
+   "expected": "Step ٢ of ٣"
+  },
+  {
+   "input": "الخطوة ٢: الدفع",
+   "expected": "الخطوة ٢: الدفع"
+  },
+  {
+   "input": "Top １０ Deals",
+   "expected": "Top １０ Deals"
+  }
+ ],
+ "routes": [
+  {
+   "input": "/checkout/payment?step=2&token=abc#top",
+   "note": "path: query and plain fragment removed",
+   "expected": "/checkout/payment"
+  },
+  {
+   "input": "https://shop.example/checkout/payment?x=1",
+   "note": "scheme URL: path only",
+   "expected": "/checkout/payment"
+  },
+  {
+   "input": "/#/orders/42",
+   "note": "hash router inferred from #/",
+   "expected": "/orders/:id"
+  },
+  {
+   "input": "#/cart",
+   "note": "hash router inferred, no leading slash",
+   "expected": "/cart"
+  },
+  {
+   "input": "/app#/cart",
+   "note": "hash router inferred when the fragment starts with /",
+   "expected": "/cart"
+  },
+  {
+   "input": "/app#!/checkout/payment",
+   "note": "hashbang",
+   "expected": "/checkout/payment"
+  },
+  {
+   "input": "https://shop.example/#/checkout/payment?x=1",
+   "note": "scheme URL, hash route with a query",
+   "expected": "/checkout/payment"
+  },
+  {
+   "input": "/a/b#section",
+   "note": "plain fragment removed",
+   "expected": "/a/b"
+  },
+  {
+   "input": "/x#cart",
+   "routeMode": "hash",
+   "note": "routeMode hash reads any fragment",
+   "expected": "/cart"
+  },
+  {
+   "input": "%23/a[link]:0f3e9b21/#A12/a[link]:0f3e9b21/>#A12/password＝x/#A12/  ",
+   "routeMode": "hash",
+   "note": "D56 c: a plain name that decoding would make URL-shaped keeps %23; fixed point in one pass",
+   "expected": "%23/:redacted/#A12/:redacted/>#A12/password＝:redacted/#A12"
+  },
+  {
+   "input": "%23/x",
+   "note": "D56 c: plain name, the leading %23 stays encoded",
+   "expected": "%23/x"
+  },
+  {
+   "input": "/#/a#b/c",
+   "note": "D56 c: a further # in a hash route is an in-route anchor and goes",
+   "expected": "/a"
+  },
+  {
+   "input": "/#////#!/a#b#!/a#b",
+   "routeMode": "hash",
+   "note": "D56 c fuzz case",
+   "expected": "/"
+  },
+  {
+   "input": "",
+   "note": "empty: /",
+   "expected": "/"
+  },
+  {
+   "input": "/x/key=abc123",
+   "note": "D56 b: key= is a pair",
+   "expected": "/x/key=:redacted"
+  },
+  {
+   "input": "/settings/key",
+   "note": "D56 b: a bare key stays",
+   "expected": "/settings/key"
+  },
+  {
+   "input": "/x/password : hunter2x",
+   "note": "D57: spaced separator, rest of the segment goes",
+   "expected": "/x/password ::redacted"
+  },
+  {
+   "input": "/x/\"password\":\"hunter2x\"",
+   "note": "D57: JSON pair",
+   "expected": "/x/\"password\"::redacted"
+  },
+  {
+   "input": "/x/password->hunter2x",
+   "note": "D57: arrow",
+   "expected": "/x/password->:redacted"
+  },
+  {
+   "input": "/a/b#/c",
+   "routeMode": "path",
+   "note": "routeMode path never reads the fragment",
+   "expected": "/a/b"
+  },
+  {
+   "input": "myapp://deep/link#/x",
+   "routeMode": "native",
+   "note": "native deep link: path only",
+   "expected": "/link"
+  },
+  {
+   "input": "Order #A12 Summary",
+   "note": "plain name: # is text",
+   "expected": "Order #A12 Summary"
+  },
+  {
+   "input": "FAQ #1",
+   "note": "plain name: # is text",
+   "expected": "FAQ #1"
+  },
+  {
+   "input": "Search? Results",
+   "note": "plain name: ? is text",
+   "expected": "Search? Results"
+  },
+  {
+   "input": "  Sign   in\twith Google ",
+   "note": "whitespace collapsed to one space, trimmed",
+   "expected": "Sign in with Google"
+  },
+  {
+   "input": "Sign in with Google",
+   "note": "spaces kept, never -",
+   "expected": "Sign in with Google"
+  },
+  {
+   "input": "Café",
+   "note": "NFC: e + combining acute becomes é",
+   "expected": "Café"
+  },
+  {
+   "input": "/ar/%D8%A7%D9%84%D8%AF%D9%81%D8%B9",
+   "note": "percent-decoded UTF-8",
+   "expected": "/ar/الدفع"
+  },
+  {
+   "input": "/a%2Fb/c",
+   "note": "an encoded / stays encoded",
+   "expected": "/a%2Fb/c"
+  },
+  {
+   "input": "CartScreen",
+   "note": "case preserved",
+   "expected": "CartScreen"
+  },
+  {
+   "input": "/Checkout/Payment",
+   "note": "case preserved",
+   "expected": "/Checkout/Payment"
+  },
+  {
+   "input": "/orders/123456",
+   "note": "number → :id",
+   "expected": "/orders/:id"
+  },
+  {
+   "input": "/orders/4111111111111112",
+   "note": "long number failing Luhn → :id",
+   "expected": "/orders/:id"
+  },
+  {
+   "input": "/u/0f8fad5b-d9cb-469f-a165-70867728950e",
+   "note": "UUID → :id",
+   "expected": "/u/:id"
+  },
+  {
+   "input": "/p/Xk9fQ2LpZ7wR4tY1",
+   "note": "opaque token → :id",
+   "expected": "/p/:id"
+  },
+  {
+   "input": "/blog/2026/12/19/release-notes",
+   "note": "numbers → :id",
+   "expected": "/blog/:id/:id/:id/release-notes"
+  },
+  {
+   "input": "checkout//payment/",
+   "note": "repeated and trailing slashes removed",
+   "expected": "checkout/payment"
+  },
+  {
+   "input": "/orders/١٢٣٤٥",
+   "note": "D49 negative: an Arabic-Indic number is an id, not a card",
+   "expected": "/orders/:id"
+  },
+  {
+   "input": "/orders/１２３",
+   "note": "D49 negative: a full-width number is an id",
+   "expected": "/orders/:id"
+  },
+  {
+   "input": "/blog/٢٠٢٦/١٢",
+   "note": "D49 negative: Arabic-Indic dates are ids",
+   "expected": "/blog/:id/:id"
+  },
+  {
+   "input": "/p/١٢٣٤٥٦٧٨٩٠١٢٣",
+   "note": "D49 negative: 13 Arabic-Indic digits failing Luhn → :id",
+   "expected": "/p/:id"
+  },
+  {
+   "input": "",
+   "note": "empty → /",
+   "expected": "/"
+  },
+  {
+   "input": "/reset/password=hunter2x",
+   "note": "D51: a secret-named pair keeps its name, the value is :redacted",
+   "expected": "/reset/password=:redacted"
+  },
+  {
+   "input": "/x/session=abcdef",
+   "note": "D51: session is a secret name",
+   "expected": "/x/session=:redacted"
+  },
+  {
+   "input": "/x/token=[REDACTED]",
+   "note": "D51: an already-redacted value is kept and not counted",
+   "expected": "/x/token=[REDACTED]"
+  },
+  {
+   "input": "/x/password=:redacted",
+   "note": "D51: a :redacted value is kept and not counted",
+   "expected": "/x/password=:redacted"
+  },
+  {
+   "input": "/x/mode=dark",
+   "note": "D51 negative: an ordinary pair is kept",
+   "expected": "/x/mode=dark"
+  },
+  {
+   "input": "/account/password",
+   "note": "D51 negative: a bare secret name is kept (D45)",
+   "expected": "/account/password"
+  },
+  {
+   "input": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/2026-report",
+   "note": "D53 c: a cut that leaves a number ends as :id at once",
+   "expected": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/:id"
+  },
+  {
+   "input": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/password=hunter2x",
+   "note": "D53 c: the cut never leaves a partial :redact",
+   "expected": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/password="
+  },
+  {
+   "input": "/a/%23x",
+   "note": "D53 c: an encoded # stays encoded in a URL-shaped key",
+   "expected": "/a/%23x"
+  },
+  {
+   "input": "/a/%3Fq",
+   "note": "D53 c: an encoded ? stays encoded in a URL-shaped key",
+   "expected": "/a/%3Fq"
+  },
+  {
+   "input": "Order %23A12",
+   "note": "a plain name decodes %23 to #",
+   "expected": "Order #A12"
+  },
+  {
+   "input": "/x/user[password]=hunter2x",
+   "note": "D53 a: bracketed name",
+   "expected": "/x/user[password]=:redacted"
+  },
+  {
+   "input": "/x/password=\"hunter 2x\"",
+   "note": "D53 a: quoted value with a space",
+   "expected": "/x/password=:redacted"
+  },
+  {
+   "input": "a😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "note": "emoji: 399 units → 199 (a + 99 emoji), no half emoji",
+   "expected": "a😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+  },
+  {
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀",
+   "note": "an emoji straddling unit 200 is dropped whole → 199 units",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "input": "Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in ",
+   "note": "a cut that exposes a trailing space drops it",
+   "expected": "Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in Sign in"
+  },
+  {
+   "input": "/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/",
+   "note": "a cut that exposes a trailing / drops it",
+   "expected": "/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/ab/a"
+  },
+  {
+   "input": "🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬",
+   "note": "flags: 240 units → 200",
+   "expected": "🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬🇪🇬"
+  },
+  {
+   "input": "/pay/4111&nbsp;1111&nbsp;1111&nbsp;1111",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/pay/:redacted"
+  },
+  {
+   "input": "Pay 4111\\u00201111\\u00201111\\u00201111",
+   "note": "D58 b/c (EA-10l)",
+   "expected": ":redacted"
+  },
+  {
+   "input": "/a/see&nbsp;you",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/see&nbsp;you"
+  },
+  {
+   "input": "/a/pin1234=5678",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/:redacted"
+  },
+  {
+   "input": "/a/password2: x9leak",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/:redacted"
+  },
+  {
+   "input": "/a/otp_1=9",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/:redacted"
+  },
+  {
+   "input": "/a/token-３=abc",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/:redacted"
+  },
+  {
+   "input": "/a/pin١٢٣٤=٥٦٧٨",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/:redacted"
+  },
+  {
+   "input": "/a/secret_2026=hunter",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/:redacted"
+  },
+  {
+   "input": "/a/user.pin-1=4821",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/:redacted"
+  },
+  {
+   "input": "/a/key1:abc123",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/key1::redacted"
+  },
+  {
+   "input": "/a/v2=3",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/v2=3"
+  },
+  {
+   "input": "/a/page2=5",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/page2=5"
+  },
+  {
+   "input": "/a/id1=7",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/id1=7"
+  },
+  {
+   "input": "/a/step-2=done",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/:redacted"
+  },
+  {
+   "input": "/a/123=456",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/123=456"
+  },
+  {
+   "input": "/x/pin%25253D\"qzbwcnjybv\"ok",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/x/:redacted"
+  },
+  {
+   "input": "/x/password%25253Dqzz/y",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/x/:redacted/y"
+  },
+  {
+   "input": "/fz/password:/bluebirdq",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/fz/password:/:redacted"
+  },
+  {
+   "input": "/fz/password:/bluebirdq/next",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/fz/password:/:redacted/next"
+  },
+  {
+   "input": "#password:/bluebirdq",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "#password:/:redacted"
+  },
+  {
+   "input": "Password: /Reset",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "Password:/:redacted"
+  },
+  {
+   "input": "/fz/password://bluebirdq",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/fz/password:/:redacted"
+  },
+  {
+   "input": "/a/key:/x",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/key:/x"
+  },
+  {
+   "input": "/a/mode:/dark",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/mode:/dark"
+  },
+  {
+   "input": "password:/12345",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "password:/:redacted"
+  },
+  {
+   "input": "/a/password\\u003dbluebirdq",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/:redacted"
+  },
+  {
+   "input": "/a/password=‏bluebirdq",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/password=:redacted"
+  },
+  {
+   "input": "Settings/pwd&colon;bluebirdq",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "Settings/pwd&colon;:redacted"
+  },
+  {
+   "input": "/a/password:/:redacted",
+   "note": "D58 b/c (EA-10l)",
+   "expected": "/a/password:/:redacted"
+  },
+  {
+   "input": "/a/password=x////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////",
+   "routeMode": "path",
+   "note": "D62 c (EA-10o): slow-path key, /a/password=x then 7600 slashes; must normalize in < 100 ms",
+   "expected": "/a/password=:redacted"
+  }
+ ],
+ "elementKeys": [
+  {
+   "input": "button:1a2b3c4d",
+   "expected": "button:1a2b3c4d"
+  },
+  {
+   "input": "a[link]:0f3e9b21",
+   "expected": "a[link]:0f3e9b21"
+  },
+  {
+   "input": "div[button]:7c0de5aa",
+   "expected": "div[button]:7c0de5aa"
+  },
+  {
+   "input": "h1:12345678",
+   "expected": "h1:12345678"
+  },
+  {
+   "input": "svg:deadbeef",
+   "expected": "svg:deadbeef"
+  },
+  {
+   "input": "path:9f8e7d6c",
+   "expected": "path:9f8e7d6c"
+  },
+  {
+   "input": "li[option]:0a1b2c3d",
+   "expected": "li[option]:0a1b2c3d"
+  },
+  {
+   "input": "type:ElevatedButton#qwertyui",
+   "expected": "type:ElevatedButton#qwertyui"
+  },
+  {
+   "input": "type:InkWell#abcdefgh",
+   "expected": "type:InkWell#abcdefgh"
+  },
+  {
+   "input": "id/checkout>Button[0]",
+   "expected": "id/checkout>Button[0]"
+  },
+  {
+   "input": "LinearLayout[1]>MaterialButton[0]",
+   "expected": "LinearLayout[1]>MaterialButton[0]"
+  },
+  {
+   "input": "UIButton[2]>id/pay",
+   "expected": "UIButton[2]>id/pay"
+  },
+  {
+   "input": "UIStackView[0]>UIButton[1]",
+   "expected": "UIStackView[0]>UIButton[1]"
+  },
+  {
+   "input": "id/password=hunter2x",
+   "expected": "id/password=:redacted"
+  },
+  {
+   "input": "id/password=hunter",
+   "expected": "id/password=:redacted"
+  },
+  {
+   "input": "a[data-pin=1234]",
+   "expected": "a[data-pin=:redacted"
+  },
+  {
+   "input": "id/session=abc",
+   "expected": "id/session=:redacted"
+  },
+  {
+   "input": "id/card=visa",
+   "expected": "id/card=:redacted"
+  },
+  {
+   "input": "input[name=otp][otp=482913]",
+   "expected": "input[name=otp][otp=:redacted"
+  },
+  {
+   "input": "id/api_key=live123",
+   "expected": "id/api_key=:redacted"
+  },
+  {
+   "input": "id/sms.code=4821",
+   "expected": "id/sms.code=:redacted"
+  },
+  {
+   "input": "id/password",
+   "expected": "id/password"
+  },
+  {
+   "input": "id/passwordField",
+   "expected": "id/passwordField"
+  },
+  {
+   "input": "id/pin-pad",
+   "expected": "id/pin-pad"
+  },
+  {
+   "input": "id/forgot-password",
+   "expected": "id/forgot-password"
+  },
+  {
+   "input": "id/mode=dark",
+   "expected": "id/mode=dark"
+  },
+  {
+   "input": "button[name=email]",
+   "expected": "button[name=email]"
+  },
+  {
+   "input": "id/token=:redacted",
+   "expected": "id/token=:redacted"
+  },
+  {
+   "input": "id/password=:redacted",
+   "expected": "id/password=:redacted"
+  },
+  {
+   "input": "id/password=\"hunter2x\"",
+   "expected": "id/password=:redacted"
+  },
+  {
+   "input": "UIButton[2]>id/password=\"hunter2x\"",
+   "expected": "UIButton[2]>id/password=:redacted"
+  },
+  {
+   "input": "input[password=\"hunter2x\"]",
+   "expected": "input[password=:redacted"
+  },
+  {
+   "input": "id/password='hunter2x'",
+   "expected": "id/password=:redacted"
+  },
+  {
+   "input": "UIButton[2]>id/password='hunter2x'",
+   "expected": "UIButton[2]>id/password=:redacted"
+  },
+  {
+   "input": "input[password='hunter2x']",
+   "expected": "input[password=:redacted"
+  },
+  {
+   "input": "id/user[password]=hunter2x",
+   "expected": "id/user[password]=:redacted"
+  },
+  {
+   "input": "UIButton[2]>id/user[password]=hunter2x",
+   "expected": "UIButton[2]>id/user[password]=:redacted"
+  },
+  {
+   "input": "input[user[password]=hunter2x]",
+   "expected": "input[user[password]=:redacted"
+  },
+  {
+   "input": "id/password[0]=hunter2x",
+   "expected": "id/password[0]=:redacted"
+  },
+  {
+   "input": "UIButton[2]>id/password[0]=hunter2x",
+   "expected": "UIButton[2]>id/password[0]=:redacted"
+  },
+  {
+   "input": "input[password[0]=hunter2x]",
+   "expected": "input[password[0]=:redacted"
+  },
+  {
+   "input": "id/user%5Bpassword%5D=hunter2x",
+   "expected": "id/user[password]=:redacted"
+  },
+  {
+   "input": "UIButton[2]>id/user%5Bpassword%5D=hunter2x",
+   "expected": "UIButton[2]>id/user[password]=:redacted"
+  },
+  {
+   "input": "input[user%5Bpassword%5D=hunter2x]",
+   "expected": "input[user[password]=:redacted"
+  },
+  {
+   "input": "id/password==hunter2x",
+   "expected": "id/password==:redacted"
+  },
+  {
+   "input": "UIButton[2]>id/password==hunter2x",
+   "expected": "UIButton[2]>id/password==:redacted"
+  },
+  {
+   "input": "input[password==hunter2x]",
+   "expected": "input[password==:redacted"
+  },
+  {
+   "input": "id/password＝hunter2x",
+   "expected": "id/password＝:redacted"
+  },
+  {
+   "input": "UIButton[2]>id/password＝hunter2x",
+   "expected": "UIButton[2]>id/password＝:redacted"
+  },
+  {
+   "input": "input[password＝hunter2x]",
+   "expected": "input[password＝:redacted"
+  },
+  {
+   "input": "id/password:hunter2x",
+   "expected": "id/password::redacted"
+  },
+  {
+   "input": "UIButton[2]>id/password:hunter2x",
+   "expected": "UIButton[2]>id/password::redacted"
+  },
+  {
+   "input": "input[password:hunter2x]",
+   "expected": "input[password::redacted"
+  },
+  {
+   "input": "testid:password:hunter2x",
+   "expected": "testid:password::redacted"
+  },
+  {
+   "input": "testid:api_key:live123zz",
+   "expected": "testid:api_key::redacted"
+  },
+  {
+   "input": "#token:Zq9secretQ",
+   "expected": "#token::redacted"
+  },
+  {
+   "input": "testid:pwd:hunter2x",
+   "expected": "testid:pwd::redacted"
+  },
+  {
+   "input": "testid:session:abcdefzz",
+   "expected": "testid:session::redacted"
+  },
+  {
+   "input": "testid:auth:abcdefzz",
+   "expected": "testid:auth::redacted"
+  },
+  {
+   "input": "testid:card:visa",
+   "expected": "testid:card::redacted"
+  },
+  {
+   "input": "testid:password",
+   "expected": "testid:password"
+  },
+  {
+   "input": "key:token",
+   "expected": "key:token"
+  },
+  {
+   "input": "bc:pay",
+   "expected": "bc:pay"
+  },
+  {
+   "input": "input[name=\"password\"]",
+   "expected": "input[name=\"password\"]"
+  },
+  {
+   "input": "input[type=password]",
+   "expected": "input[type=password]"
+  },
+  {
+   "input": "time:12:30",
+   "expected": "time:12:30"
+  },
+  {
+   "input": "id/password",
+   "expected": "id/password"
+  },
+  {
+   "input": "testid:3f2a9c1b",
+   "expected": "testid::id"
+  },
+  {
+   "input": "action:00c0ffee",
+   "expected": "action::id"
+  },
+  {
+   "input": "key:1a2b3c4d",
+   "expected": "key::id"
+  },
+  {
+   "input": "id:0badf00d",
+   "expected": "id::id"
+  },
+  {
+   "input": "user:8f3a9c2e",
+   "expected": "user::id"
+  },
+  {
+   "input": "user-12345678:0a1b2c3d",
+   "expected": "user-:id::id"
+  },
+  {
+   "input": "u-1734567890123:abcdef01",
+   "expected": "u-:id::id"
+  },
+  {
+   "input": "order-20261221:cafebabe",
+   "expected": "order-:id:cafebabe"
+  },
+  {
+   "input": "otp-482913:deadbeef",
+   "expected": ":redacted::redacted"
+  },
+  {
+   "input": "pin-4821:00000000",
+   "expected": ":redacted::redacted"
+  },
+  {
+   "input": "my-widget:00ff00aa",
+   "expected": "my-widget::id"
+  },
+  {
+   "input": "code:00482913",
+   "expected": "code::redacted"
+  },
+  {
+   "input": "id/csrf=abc123zz",
+   "expected": "id/csrf=:redacted"
+  },
+  {
+   "input": "id/xsrf=abc123zz",
+   "expected": "id/xsrf=:redacted"
+  },
+  {
+   "input": "id/x-xsrf-token=abc123zz",
+   "expected": "id/x-xsrf-token=:redacted"
+  },
+  {
+   "input": "id/refresh=abc123zz",
+   "expected": "id/refresh=:redacted"
+  },
+  {
+   "input": "id/refresh_token=abc123zz",
+   "expected": "id/refresh_token=:redacted"
+  },
+  {
+   "input": "id/access=abc123zz",
+   "expected": "id/access=:redacted"
+  },
+  {
+   "input": "id/access_token=abc123zz",
+   "expected": "id/access_token=:redacted"
+  },
+  {
+   "input": "id/sig=abc123zz",
+   "expected": "id/sig=:redacted"
+  },
+  {
+   "input": "id/signature=abc123zz",
+   "expected": "id/signature=:redacted"
+  },
+  {
+   "input": "id/requestSignature=abc123zz",
+   "expected": "id/requestSignature=:redacted"
+  },
+  {
+   "input": "id/key=abc123zz",
+   "expected": "id/key=:redacted"
+  },
+  {
+   "input": "id/data-key=abc123zz",
+   "expected": "id/data-key=:redacted"
+  },
+  {
+   "input": "id/apikey=abc123zz",
+   "expected": "id/apikey=:redacted"
+  },
+  {
+   "input": "id/client_secret=abc123zz",
+   "expected": "id/client_secret=:redacted"
+  },
+  {
+   "input": "key:checkout",
+   "expected": "key:checkout"
+  },
+  {
+   "input": "key:Checkout",
+   "expected": "key:Checkout"
+  },
+  {
+   "input": "key:token",
+   "expected": "key:token"
+  },
+  {
+   "input": "testid:key",
+   "expected": "testid:key"
+  },
+  {
+   "input": "button[name=key]",
+   "expected": "button[name=key]"
+  },
+  {
+   "input": "input[name=access]",
+   "expected": "input[name=access]"
+  },
+  {
+   "input": "input[name=refresh]",
+   "expected": "input[name=refresh]"
+  },
+  {
+   "input": "id/key",
+   "expected": "id/key"
+  },
+  {
+   "input": "id/access",
+   "expected": "id/access"
+  },
+  {
+   "input": "id/signature",
+   "expected": "id/signature"
+  },
+  {
+   "input": "key:abc",
+   "expected": "key:abc"
+  },
+  {
+   "input": "key:1a2b3c4d",
+   "expected": "key::id"
+  },
+  {
+   "input": "id/Authorization Settings",
+   "expected": "id/Authorization Settings"
+  },
+  {
+   "input": "testid:authorization-help",
+   "expected": "testid:authorization-help"
+  },
+  {
+   "input": "key:pay.Bearer abc123def456٤١١١ ١١١١ ١١١١ ١١١١",
+   "expected": "key:pay.Bearer :redacted:redacted"
+  },
+  {
+   "input": "key:pay.abc123def456٤١١١ ١١١١ ١١١١ ١١١١",
+   "expected": "key:pay.abc123def456:redacted"
+  },
+  {
+   "input": "key:pay.456４１１１　１１１１　１１１１　１１１１",
+   "expected": "key:pay.456:redacted"
+  },
+  {
+   "input": "key:pay.१२३4111 1111 1111 1111",
+   "expected": "key:pay.१२३:redacted"
+  },
+  {
+   "input": "key:pay.۴۱۱۱۱۱۱۱۱۱۱۱۱۱۱۱12",
+   "expected": "key:pay.:redacted12"
+  },
+  {
+   "input": "id/password: bluebirdq",
+   "expected": "id/password::redacted"
+  },
+  {
+   "input": "id/password :bluebirdq",
+   "expected": "id/password ::redacted"
+  },
+  {
+   "input": "id/password : bluebirdq",
+   "expected": "id/password ::redacted"
+  },
+  {
+   "input": "id/\"password\":\"bluebirdq\"",
+   "expected": "id/\"password\"::redacted"
+  },
+  {
+   "input": "id/'password': 'bluebirdq'",
+   "expected": "id/'password'::redacted"
+  },
+  {
+   "input": "id/\"cvv\" = qzqzqz",
+   "expected": "id/\"cvv\" =:redacted"
+  },
+  {
+   "input": "input['secret'='qzqzqz']",
+   "expected": "input['secret'=:redacted"
+  },
+  {
+   "input": "id/password%253D%22qaGap8leak%22",
+   "expected": "id/password=:redacted"
+  },
+  {
+   "input": "id/Basic dXNlcjpwYXNz",
+   "expected": "id/Basic :redacted"
+  },
+  {
+   "input": "id/Bearer abcdefghijklmnopqrstu",
+   "expected": "id/Bearer :redacted"
+  },
+  {
+   "input": "id/Authorization: Bearer abcdefghijkl",
+   "expected": "id/Authorization::redacted"
+  },
+  {
+   "input": "id/addHeader(\"Authorization\", \"Bearer abcdefghijkl\")",
+   "expected": "id/addHeader(\"Authorization\", \":redacted"
+  },
+  {
+   "input": "id/Authorization Bearer abcdefghijkl",
+   "expected": "id/Authorization :redacted"
+  },
+  {
+   "input": "id/password：x9leak",
+   "expected": "id/password：:redacted"
+  },
+  {
+   "input": "id/password->x9leak",
+   "expected": "id/password->:redacted"
+  },
+  {
+   "input": "id/password=>x9leak",
+   "expected": "id/password=>:redacted"
+  },
+  {
+   "input": "id/password​=x9leak",
+   "expected": "id/password​=:redacted"
+  },
+  {
+   "input": "id/ｐａｓｓｗｏｒｄ=x9leak",
+   "expected": "id/ｐａｓｓｗｏｒｄ=:redacted"
+  },
+  {
+   "input": "id/Pass­word=x9leak",
+   "expected": "id/Pass­word=:redacted"
+  },
+  {
+   "input": "id/pass\\=x9leak",
+   "expected": "id/pass\\=:redacted"
+  },
+  {
+   "input": "UIButton[2]>id/password: x9leak>Button[0]",
+   "expected": "UIButton[2]>id/password::redacted>Button[0]"
+  },
+  {
+   "input": "testid:password:x9leak",
+   "expected": "testid:password::redacted"
+  },
+  {
+   "input": "id/key=abc123zz",
+   "expected": "id/key=:redacted"
+  },
+  {
+   "input": "id/password&#61;bluebirdq",
+   "expected": "id/password&#61;:redacted"
+  },
+  {
+   "input": "id/password&#x3d;bluebirdq",
+   "expected": "id/password&#x3d;:redacted"
+  },
+  {
+   "input": "id/password&#X3D;bluebirdq",
+   "expected": "id/password&#X3D;:redacted"
+  },
+  {
+   "input": "id/password&equals;bluebirdq",
+   "expected": "id/password&equals;:redacted"
+  },
+  {
+   "input": "id/password\\u003dbluebirdq",
+   "expected": "id/password\\u003d:redacted"
+  },
+  {
+   "input": "id/password\\x3dbluebirdq",
+   "expected": "id/password\\x3d:redacted"
+  },
+  {
+   "input": "id/password&#58;bluebirdq",
+   "expected": "id/password&#58;:redacted"
+  },
+  {
+   "input": "id/password&#x3a;bluebirdq",
+   "expected": "id/password&#x3a;:redacted"
+  },
+  {
+   "input": "id/password&colon;bluebirdq",
+   "expected": "id/password&colon;:redacted"
+  },
+  {
+   "input": "id/password\\u003abluebirdq",
+   "expected": "id/password\\u003a:redacted"
+  },
+  {
+   "input": "id/password=‏\"bluebirdq\"",
+   "expected": "id/password=:redacted"
+  },
+  {
+   "input": "id/pwd:⁠bluebirdq",
+   "expected": "id/pwd::redacted"
+  },
+  {
+   "input": "testid:password:/bluebirdq",
+   "expected": "testid:password:/:redacted"
+  },
+  {
+   "input": "id/password:/bluebirdq/x",
+   "expected": "id/password:/:redacted/x"
+  },
+  {
+   "input": "id/password: /x",
+   "expected": "id/password: /:redacted"
+  },
+  {
+   "input": "#password:/bluebirdq",
+   "expected": "#password:/:redacted"
+  },
+  {
+   "input": "UIButton[2]>id/token:/abc123zz>Button[0]",
+   "expected": "UIButton[2]>id/token:/:redacted>Button[0]"
+  },
+  {
+   "input": "key:/checkout",
+   "expected": "key:/checkout"
+  },
+  {
+   "input": "id/password:/",
+   "expected": "id/password:/"
+  },
+  {
+   "input": "id/mode&#61;dark",
+   "expected": "id/mode&#61;dark"
+  },
+  {
+   "input": "id/password%25253D\"qzbwcnjybv\"ok",
+   "expected": "id/password=:redacted"
+  },
+  {
+   "input": "input[pin%25253D\"qzbwcnjybv\"ok ]",
+   "expected": "input[pin=:redacted"
+  },
+  {
+   "input": "id/password%25253Aqzzxkqctvq",
+   "expected": "id/password::redacted"
+  },
+  {
+   "input": "id/password%25253D%252522qz%252522",
+   "expected": "id/password=:redacted"
+  },
+  {
+   "input": "UIButton[1]>id/TOKEN%25253D\"qzrqdtfzgr\">Button[0]",
+   "expected": "UIButton[1]>id/TOKEN=:redacted>Button[0]"
+  },
+  {
+   "input": "UIButton[1]>id/pay ٤١١١&nbsp;١١١١&nbsp;١١١١&nbsp;١١١١",
+   "expected": "UIButton[1]>id/pay :redacted"
+  },
+  {
+   "input": "UIButton[1]>id/pay ٤١١١\\u0020١١١١\\u0020١١١١\\u0020١١١١",
+   "expected": "UIButton[1]>id/pay :redacted"
+  },
+  {
+   "input": "id/pay 4111\\u00201111\\u00201111\\u00201111",
+   "expected": "id/pay :redacted"
+  },
+  {
+   "input": "id/pay ٤١١١&nbsp;١١١١&nbsp;١١١١&nbsp;١١١١",
+   "expected": "id/pay :redacted"
+  },
+  {
+   "input": "id/pay ٤١١١\\u0020١١١١\\u0020١١١١\\u0020١١١١",
+   "expected": "id/pay :redacted"
+  },
+  {
+   "input": "input[pay 4111\\u00201111\\u00201111\\u00201111]",
+   "expected": "input[pay :redacted]"
+  },
+  {
+   "input": "input[pay ٤١١١&nbsp;١١١١&nbsp;١١١١&nbsp;١١١١]",
+   "expected": "input[pay :redacted]"
+  },
+  {
+   "input": "input[pay ٤١١١\\u0020١١١١\\u0020١١١١\\u0020١١١١]",
+   "expected": "input[pay :redacted]"
+  },
+  {
+   "input": "testid:pay ٤١١١&nbsp;١١١١&nbsp;١١١١&nbsp;١١١١",
+   "expected": "testid:pay :redacted"
+  },
+  {
+   "input": "testid:pay ٤١١١\\u0020١١١١\\u0020١١١١\\u0020١١١١",
+   "expected": "testid:pay :redacted"
+  },
+  {
+   "input": "testid:pay 4111&#32;1111&#160;1111&#x20;1111",
+   "expected": "testid:pay :redacted"
+  },
+  {
+   "input": "UIButton[1]>id/pay 4111\\x201111\\u00A01111&#xA0;1111",
+   "expected": "UIButton[1]>id/pay :redacted"
+  },
+  {
+   "input": "pay 4111&nbsp;&nbsp;&nbsp;1111&nbsp;1111&nbsp;1111",
+   "expected": "pay :redacted"
+  },
+  {
+   "input": "id/a\\u0020b",
+   "expected": "id/a\\u0020b"
+  },
+  {
+   "input": "id/v1&#32;2",
+   "expected": "id/v1&#32;2"
+  },
+  {
+   "input": "&#160;",
+   "expected": "&#160;"
+  },
+  {
+   "input": "id/pay 4111&nbsp;&nbsp;&nbsp;&nbsp;1111&nbsp;1111&nbsp;1111",
+   "expected": "id/pay :id&nbsp;&nbsp;&nbsp;&nbsp;:id&nbsp;:id&nbsp;:id"
+  },
+  {
+   "input": "id/pin1234=5678",
+   "expected": "id/:redacted=:redacted"
+  },
+  {
+   "input": "id/password2: x9leak",
+   "expected": "id/:redacted::redacted"
+  },
+  {
+   "input": "id/otp_1=9",
+   "expected": "id/otp_1=:redacted"
+  },
+  {
+   "input": "id/token-３=abc",
+   "expected": "id/token-３=:redacted"
+  },
+  {
+   "input": "id/pin١٢٣٤=٥٦٧٨",
+   "expected": "id/pin١٢٣٤=:redacted"
+  },
+  {
+   "input": "id/secret_2026=hunter",
+   "expected": "id/secret_:id=:redacted"
+  },
+  {
+   "input": "id/user.pin-1=4821",
+   "expected": "id/user.pin-1=:redacted"
+  },
+  {
+   "input": "id/key1:abc123",
+   "expected": "id/key1::redacted"
+  },
+  {
+   "input": "id/v2=3",
+   "expected": "id/v2=3"
+  },
+  {
+   "input": "id/page2=5",
+   "expected": "id/page2=5"
+  },
+  {
+   "input": "id/id1=7",
+   "expected": "id/id1=7"
+  },
+  {
+   "input": "id/step-2=done",
+   "expected": "id/step-2=done"
+  },
+  {
+   "input": "id/123=456",
+   "expected": "id/123=456"
+  },
+  {
+   "input": "testid:pin1234",
+   "expected": "testid::redacted"
+  },
+  {
+   "input": "id/pin1234",
+   "expected": "id/:redacted"
+  },
+  {
+   "input": "button:1a2b3c4d5e",
+   "expected": "button::id"
+  },
+  {
+   "input": "Button:1A2B3C4D",
+   "expected": "Button::id"
+  },
+  {
+   "input": "testid:order-8f3a9c2e77",
+   "expected": "testid:order-:id"
+  },
+  {
+   "input": "#user-0f8fad5b-d9cb-469f-a165-70867728950e",
+   "expected": "#:id"
+  },
+  {
+   "input": "x4111-1111-1111-1111:deadbeef",
+   "expected": "x:redacted:deadbeef"
+  },
+  {
+   "input": "button:4111111111111111",
+   "expected": "button::redacted"
+  },
+  {
+   "input": "key:pay.٤١١١ ١١١١ ١١١١ ١١١١",
+   "expected": "key:pay.:redacted"
+  },
+  {
+   "input": "id/４１１１　１１１１　１１１１　１１１１",
+   "expected": "id/:redacted"
+  },
+  {
+   "input": "key:pay.4111%25C2%25A01111%25C2%25A01111%25C2%25A01111",
+   "expected": "key:pay.:redacted"
+  },
+  {
+   "input": "key:step.١٢٣",
+   "expected": "key:step.١٢٣"
+  },
+  {
+   "input": "key:pay.4111.1111.1111.1111",
+   "expected": "key:pay.:redacted"
+  },
+  {
+   "input": "key:pay 4111 1111 1111 1111",
+   "expected": "key:pay :redacted"
+  },
+  {
+   "input": "id/pay_4111-1111-1111-1111",
+   "expected": "id/pay_:redacted"
+  },
+  {
+   "input": "button#hunter2-Pa55word",
+   "expected": "button#:redacted"
+  },
+  {
+   "input": "key:Checkout",
+   "expected": "key:Checkout"
+  },
+  {
+   "input": "button#order-8f3a9c2e77",
+   "expected": "button#order-:id"
+  },
+  {
+   "input": "li#order-8f3a9c2e77 > button",
+   "expected": "li#order-:id > button"
+  },
+  {
+   "input": "id/add_to_cart",
+   "expected": "id/add_to_cart"
+  }
+ ],
+ "redactionCounts": [
+  {
+   "surface": "elementKey",
+   "input": "id/password=hunter2x",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "id/password=hunter",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "a[data-pin=1234]",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "id/session=abc",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "id/card=visa",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "input[name=otp][otp=482913]",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "id/api_key=live123",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "id/sms.code=4821",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "id/password",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "id/passwordField",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "id/pin-pad",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "id/forgot-password",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "id/mode=dark",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "button[name=email]",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "id/token=:redacted",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "id/password=:redacted",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "/reset/password=hunter2x",
+   "redactions": 1
+  },
+  {
+   "surface": "screenKey",
+   "input": "/x/token=[REDACTED]",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "/x/password=:redacted",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "/x/:redacted",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "/x/mode=dark",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "password=hunter2x",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "token=[REDACTED]",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "password=:redacted",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "pin=[REDACTED]",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "otp [REDACTED]",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "[REDACTED]",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": ":redacted",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "mode=dark",
+   "redactions": 0
+  }
+ ],
+ "idempotence": [
+  {
+   "surface": "screenKey",
+   "input": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/2026-report",
+   "expected": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/:id",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/2026-report",
+   "expected": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/:id",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/2026-report",
+   "expected": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/2026-report",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/password=hunter2x",
+   "expected": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/password=",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/password=hunter2x",
+   "expected": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/password=",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/password=hunter2x",
+   "expected": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp/password=[REDACTED]",
+   "redactions": 1
+  },
+  {
+   "surface": "screenKey",
+   "input": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq/x/ab 12345 cd",
+   "expected": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq/x/ab 1234",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq/x/ab 12345 cd",
+   "expected": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq/x/ab :id",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq/x/ab 12345 cd",
+   "expected": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq/x/ab 12345 cd",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tb",
+   "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tb",
+   "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tb",
+   "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tb",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa　bc",
+   "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa　bc",
+   "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa　b",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa　bc",
+   "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa　bc",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "id/pay%20",
+   "expected": "id/pay",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "id/pay%20",
+   "expected": "id/pay",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "id/pay%20",
+   "expected": "id/pay%20",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "%20id/pay",
+   "expected": "id/pay",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "%20id/pay",
+   "expected": "id/pay",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "%20id/pay",
+   "expected": "%20id/pay",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "id/pay ",
+   "expected": "id/pay",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "id/pay ",
+   "expected": "id/pay",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "id/pay ",
+   "expected": "id/pay ",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "/a/%23x",
+   "expected": "/a/%23x",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "/a/%23x",
+   "expected": "/a/#x",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "/a/%23x",
+   "expected": "/a/%23x",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn password=hunter2x",
+   "expected": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn password=hunter2x",
+   "expected": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn password=hunter2x",
+   "expected": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn passw",
+   "redactions": 1
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=\"a b\"/ord_8f3a91/",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=\"a b\"/ord_8f3a91/",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=\"a b\"/ord_8f3a91/",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=\"[REDACTED]\"/ord_8f3a91/",
+   "redactions": 1
+  },
+  {
+   "surface": "screenKey",
+   "input": "%25 = password＝x",
+   "expected": "% = password＝:redacted",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "%25 = password＝x",
+   "expected": "% = password＝:redacted",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "%25 = password＝x",
+   "expected": "% = password＝[REDACTED]",
+   "redactions": 1
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=hunter2x/:redacted ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=hunter2x/:redacted ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=hunter2x/:redacted ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=[REDACTED] ",
+   "redactions": 1
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%25 ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%25 ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%25 ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%25 ",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/user[password]=x1/password==x/checkout Step 2: Payment/testid:pay/user[password]=x1/",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/user[password]=",
+   "redactions": 3
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/user[password]=x1/password==x/checkout Step 2: Payment/testid:pay/user[password]=x1/",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/user[password]=",
+   "redactions": 3
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/user[password]=x1/password==x/checkout Step 2: Payment/testid:pay/user[password]=x1/",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/user[password]=[REDACTED]/password==[REDACTED] Step 2: Payment/testid:pay/",
+   "redactions": 3
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password:x password=hunter2x ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password::redacted",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password:x password=hunter2x ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password::redacted",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password:x password=hunter2x ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password:[REDACTED] password=[REDACTED] ",
+   "redactions": 2
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/user[password]=x1 :redacted ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/user[password]=",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/user[password]=x1 :redacted ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/user[password]=",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/user[password]=x1 :redacted ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/user[password]=[REDACTED] :redacted ",
+   "redactions": 1
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/Step 2: Payment token=[REDACTED]/password＝x ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/Step 2: P",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/Step 2: Payment token=[REDACTED]/password＝x ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/Step 2: P",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/Step 2: Payment token=[REDACTED]/password＝x ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/Step 2: Payment token=[REDACTED]/password＝[REDACTED] ",
+   "redactions": 1
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin='4821' 　/:redacted/password=hunter2x/my-widget:00ff00aa ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin=",
+   "redactions": 2
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin='4821' 　/:redacted/password=hunter2x/my-widget:00ff00aa ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin=",
+   "redactions": 2
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin='4821' 　/:redacted/password=hunter2x/my-widget:00ff00aa ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin='[REDACTED]' 　/:redacted/password=[REDACTED] ",
+   "redactions": 2
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/\t/\t token=[REDACTED] checkout ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/token=:redacted",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/\t/\t token=[REDACTED] checkout ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/\t/\t token=:redacted",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/\t/\t token=[REDACTED] checkout ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/\t/\t token=[REDACTED] checkout ",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password＝x/",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password＝:redacted",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password＝x/",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password＝:redacted/",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password＝x/",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password＝[REDACTED]",
+   "redactions": 1
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=\"a b\" ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=\"a b\" ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=\"a b\" ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=\"[REDACTED]\" ",
+   "redactions": 1
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/token=[REDACTED] pin='4821' ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/token=[REDACTED] pin='4821' ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/token=[REDACTED] pin='4821' ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/token=[REDACTED] pin='[REDACTED]' ",
+   "redactions": 1
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/Step 2: Payment password:x my-widget:00ff00aa/qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/Step 2: Payment password:x my-widget:00ff00aa/qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/Step 2: Payment password:x my-widget:00ff00aa/qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/Step 2: Payment password:[REDACTED] my-widget:",
+   "redactions": 1
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%20 \t ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%20 \t ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%20 \t ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%20 \t ",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/checkout qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq/4111 1111 1111 1111 ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/checkout qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/checkout qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq/4111 1111 1111 1111 ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/checkout qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/checkout qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq/4111 1111 1111 1111 ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/checkout qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+   "redactions": 1
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%25 %25 otp-482913/4111 1111 1111 1111 ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/:redacted",
+   "redactions": 2
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%25 %25 otp-482913/4111 1111 1111 1111 ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/% % :redacted",
+   "redactions": 2
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%25 %25 otp-482913/4111 1111 1111 1111 ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/% % [REDACTED]/[REDACTED] ",
+   "redactions": 2
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/checkout ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "redactions": 0
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/checkout ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "redactions": 0
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/checkout ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/checkout ",
+   "redactions": 0
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password:x user[password]=x1/%25/",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password:x user[password]=x1/%25/",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password:x user[password]=x1/%25/",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password:[REDACTED] user[password]=[REDACTED]",
+   "redactions": 2
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/otp-482913 user[password]=x1/testid:pay/password:x password＝x ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/:redacted/testid:pay/password::redacted",
+   "redactions": 3
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/otp-482913 user[password]=x1/testid:pay/password:x password＝x ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/:redacted user[password]=:redacted/test",
+   "redactions": 3
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/otp-482913 user[password]=x1/testid:pay/password:x password＝x ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/[REDACTED] user[password]=[REDACTED]/password:[REDACTED] password＝[REDACTED] ",
+   "redactions": 4
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin='4821'/2026-report ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin=:redacted/2026-re",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin='4821'/2026-report ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin=:redacted/2026-re",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin='4821'/2026-report ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin='[REDACTED]'/2026-report ",
+   "redactions": 1
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password==x/　/4111 1111 1111 1111 ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/p",
+   "redactions": 2
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password==x/　/4111 1111 1111 1111 ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/p",
+   "redactions": 2
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password==x/　/4111 1111 1111 1111 ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password==[REDACTED]　/[REDACTED] ",
+   "redactions": 2
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/otp-482913 token=[REDACTED] password＝x/",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/:redacted",
+   "redactions": 2
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/otp-482913 token=[REDACTED] password＝x/",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/:redacted token=",
+   "redactions": 2
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/otp-482913 token=[REDACTED] password＝x/",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/[REDACTED] token=[REDACTED] password＝[REDACTED]",
+   "redactions": 2
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%23 password==x password:x ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/# password==:redacted",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%23 password==x password:x ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/# password==:redacted",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/%23 password==x password:x ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/# password==[REDACTED] password:[REDACTED] ",
+   "redactions": 2
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin='4821' :redacted ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin=:redacted",
+   "redactions": 1
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin='4821' :redacted ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin=:redacted",
+   "redactions": 1
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin='4821' :redacted ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/pin='[REDACTED]' :redacted ",
+   "redactions": 1
+  },
+  {
+   "surface": "screenKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=\"a b\"/pin='4821' ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=",
+   "redactions": 2
+  },
+  {
+   "surface": "elementKey",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=\"a b\"/pin='4821' ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=",
+   "redactions": 2
+  },
+  {
+   "surface": "propertyValue",
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=\"a b\"/pin='4821' ",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/password=\"[REDACTED]\"/pin='[REDACTED]' ",
+   "redactions": 2
+  }
+ ],
+ "labels": [
+  {
+   "input": "Pay now",
+   "expected": "Pay now",
+   "redactions": 0
+  },
+  {
+   "input": "Pay password=abc|token = Qzkleak",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "expected": "Pay xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "redactions": 0
+  },
+  {
+   "input": "Pay xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "expected": "[REDACTED]",
+   "redactions": 1
+  },
+  {
+   "input": "Pay xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx 4111 1111 1111 1111",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx[REDACTED] more",
+   "expected": null,
+   "redactions": 0
+  },
+  {
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "redactions": 0
+  },
+  {
+   "input": "Token balance",
+   "expected": "Token balance",
+   "redactions": 0
+  },
+  {
+   "input": "Bearer abc123def456",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay x/otp-482913",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password =[REDACTED] bluebirdq",
+   "expected": null,
+   "redactions": 0
+  },
+  {
+   "input": "Pay [REDACTED]",
+   "expected": "Pay [REDACTED]",
+   "redactions": 0
+  },
+  {
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx:redacted",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "redactions": 0
+  },
+  {
+   "input": "Pay password: x9leak",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=‏\"bluebirdq\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:‏'bluebirdq'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=‏\"bluebirdq\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=‏\"hunter2x\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:‏'hunter2x'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=‏\"hunter2x\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=‏\"ab12\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:‏'ab12'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=‏\"ab12\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=‏\"CorrectHorseBatteryStaple\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:‏'CorrectHorseBatteryStaple'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=‏\"CorrectHorseBatteryStaple\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=‎\"bluebirdq\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:‎'bluebirdq'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=‎\"bluebirdq\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=‎\"hunter2x\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:‎'hunter2x'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=‎\"hunter2x\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=‎\"ab12\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:‎'ab12'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=‎\"ab12\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=‎\"CorrectHorseBatteryStaple\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:‎'CorrectHorseBatteryStaple'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=‎\"CorrectHorseBatteryStaple\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=​\"bluebirdq\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:​'bluebirdq'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=​\"bluebirdq\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=​\"hunter2x\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:​'hunter2x'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=​\"hunter2x\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=​\"ab12\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:​'ab12'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=​\"ab12\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=​\"CorrectHorseBatteryStaple\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:​'CorrectHorseBatteryStaple'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=​\"CorrectHorseBatteryStaple\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=⁠\"bluebirdq\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:⁠'bluebirdq'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=⁠\"bluebirdq\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=⁠\"hunter2x\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:⁠'hunter2x'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=⁠\"hunter2x\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=⁠\"ab12\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:⁠'ab12'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=⁠\"ab12\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=⁠\"CorrectHorseBatteryStaple\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:⁠'CorrectHorseBatteryStaple'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=⁠\"CorrectHorseBatteryStaple\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=؜\"bluebirdq\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:؜'bluebirdq'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=؜\"bluebirdq\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=؜\"hunter2x\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:؜'hunter2x'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=؜\"hunter2x\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=؜\"ab12\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:؜'ab12'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=؜\"ab12\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=؜\"CorrectHorseBatteryStaple\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:؜'CorrectHorseBatteryStaple'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=؜\"CorrectHorseBatteryStaple\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=\"bluebirdq\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:'bluebirdq'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=\"bluebirdq\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=\"hunter2x\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:'hunter2x'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=\"hunter2x\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=\"ab12\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:'ab12'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=\"ab12\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=\"CorrectHorseBatteryStaple\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd:'CorrectHorseBatteryStaple'",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay note token=\"CorrectHorseBatteryStaple\" end",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password&#61;blue",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay Tom &amp; Jerry",
+   "expected": "Pay Tom &amp; Jerry",
+   "redactions": 0
+  },
+  {
+   "input": "Pay password%25253D\"qzbw\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay 4111&nbsp;1111&nbsp;1111&nbsp;1111",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pin1234=5678",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay page2=5",
+   "expected": "Pay page2=5",
+   "redactions": 0
+  },
+  {
+   "input": "Pay password=x/token=\"Qzkleak\"",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay pwd=(\"Qzkleak\")",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay password=x/Bearer abc123def456",
+   "expected": null,
+   "redactions": 1
+  },
+  {
+   "input": "Pay {\"password\": [\"Qzkleak\"]}",
+   "expected": null,
+   "redactions": 1
+  }
+ ],
+ "deviceModels": [
+  {
+   "input": "iPhone18,2",
+   "expected": "iPhone18,2",
+   "sensitiveAsFreeText": true
+  },
+  {
+   "input": "iPhone17,1",
+   "expected": "iPhone17,1",
+   "sensitiveAsFreeText": true
+  },
+  {
+   "input": "iPad16,3",
+   "expected": "iPad16,3",
+   "sensitiveAsFreeText": true
+  },
+  {
+   "input": "iPad14,8",
+   "expected": "iPad14,8",
+   "sensitiveAsFreeText": true
+  },
+  {
+   "input": "iPod9,1",
+   "expected": "iPod9,1",
+   "sensitiveAsFreeText": false
+  },
+  {
+   "input": "Mac15,7",
+   "expected": "Mac15,7",
+   "sensitiveAsFreeText": false
+  },
+  {
+   "input": "Mac16,10",
+   "expected": "Mac16,10",
+   "sensitiveAsFreeText": true
+  },
+  {
+   "input": "MacBookPro18,3",
+   "expected": "MacBookPro18,3",
+   "sensitiveAsFreeText": true
+  },
+  {
+   "input": "iMac21,1",
+   "expected": "iMac21,1",
+   "sensitiveAsFreeText": true
+  },
+  {
+   "input": "Watch7,1",
+   "expected": "Watch7,1",
+   "sensitiveAsFreeText": true
+  },
+  {
+   "input": "AppleTV14,1",
+   "expected": "AppleTV14,1",
+   "sensitiveAsFreeText": true
+  },
+  {
+   "input": "RealityDevice14,1",
+   "expected": "RealityDevice14,1",
+   "sensitiveAsFreeText": true
+  },
+  {
+   "input": "arm64",
+   "expected": "arm64",
+   "sensitiveAsFreeText": false
+  },
+  {
+   "input": "x86_64",
+   "expected": "x86_64",
+   "sensitiveAsFreeText": false
+  },
+  {
+   "input": "Pixel 9 Pro",
+   "expected": "Pixel 9 Pro",
+   "sensitiveAsFreeText": false
+  },
+  {
+   "input": "SM-S928B",
+   "expected": "SM-S928B",
+   "sensitiveAsFreeText": false
+  },
+  {
+   "input": "sdk_gphone64_arm64",
+   "expected": "sdk_gphone64_arm64",
+   "sensitiveAsFreeText": false
+  },
+  {
+   "input": "iPhone 16 Pro",
+   "expected": "iPhone 16 Pro",
+   "sensitiveAsFreeText": false
+  },
+  {
+   "input": "hunter2-Pa55word!",
+   "expected": null,
+   "sensitiveAsFreeText": true
+  },
+  {
+   "input": "iPhone18,2 jane@example.com",
+   "expected": null,
+   "sensitiveAsFreeText": true
+  },
+  {
+   "input": "Pa55,word1",
+   "expected": null,
+   "sensitiveAsFreeText": true
+  }
+ ],
+ "propertyValues": [
+  {
+   "input": "Bearer abc123def456٤١١١ ١١١١ ١١١١ ١١١١",
+   "expected": "Bearer [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "abc123def456٤١١١ ١١١١ ١١١١ ١١١١",
+   "expected": "abc123def456[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "456４１１１　１１１１　１１１１　１１１１",
+   "expected": "456[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "१२३4111 1111 1111 1111",
+   "expected": "१२३[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "۴۱۱۱۱۱۱۱۱۱۱۱۱۱۱۱12",
+   "expected": "[REDACTED]12",
+   "sensitive": true
+  },
+  {
+   "input": "csrf=abc123zz",
+   "expected": "csrf=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "xsrf=abc123zz",
+   "expected": "xsrf=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "x-xsrf-token=abc123zz",
+   "expected": "x-xsrf-token=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "refresh=abc123zz",
+   "expected": "refresh=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "refresh_token=abc123zz",
+   "expected": "refresh_token=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "access=abc123zz",
+   "expected": "access=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "access_token=abc123zz",
+   "expected": "access_token=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "sig=abc123zz",
+   "expected": "sig=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "signature=abc123zz",
+   "expected": "signature=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "requestSignature=abc123zz",
+   "expected": "requestSignature=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "key=abc123zz",
+   "expected": "key=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "data-key=abc123zz",
+   "expected": "data-key=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "apikey=abc123zz",
+   "expected": "apikey=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "client_secret=abc123zz",
+   "expected": "client_secret=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "key",
+   "expected": "key",
+   "sensitive": false
+  },
+  {
+   "input": "Access",
+   "expected": "Access",
+   "sensitive": false
+  },
+  {
+   "input": "Refresh",
+   "expected": "Refresh",
+   "sensitive": false
+  },
+  {
+   "input": "Signature",
+   "expected": "Signature",
+   "sensitive": false
+  },
+  {
+   "input": "API key",
+   "expected": "API key",
+   "sensitive": false
+  },
+  {
+   "input": "Sort key",
+   "expected": "Sort key",
+   "sensitive": false
+  },
+  {
+   "input": "Access granted",
+   "expected": "Access granted",
+   "sensitive": false
+  },
+  {
+   "input": "Refresh feed",
+   "expected": "Refresh feed",
+   "sensitive": false
+  },
+  {
+   "input": "see /a/b/otp-482913 now",
+   "expected": "see /a/b/[REDACTED] now",
+   "sensitive": true
+  },
+  {
+   "input": "xxxx/otp-482913/yyyy",
+   "expected": "xxxx/[REDACTED]/yyyy",
+   "sensitive": true
+  },
+  {
+   "input": "password := x9leak",
+   "expected": "password := [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password => x9leak",
+   "expected": "password => [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password===\"x9leak\"",
+   "expected": "password===\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "password: x9leak",
+   "expected": "password: [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password : \"x9 leak\" ok",
+   "expected": "password : \"[REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "note: \"password\":\"bluebirdq\" ok",
+   "expected": "note: \"password\":\"[REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "{\\\"Authorization\\\":\\\"Bearer abcdefghijkl\\\"}",
+   "expected": "{\\\"Authorization\\\":\\\"[REDACTED]\\\"}",
+   "sensitive": true
+  },
+  {
+   "input": "hdr {\\\"password\\\":\\\"hunter2x\\\"} end",
+   "expected": "hdr {\\\"password\\\":\\\"[REDACTED]\\\"} end",
+   "sensitive": true
+  },
+  {
+   "input": "addHeader(\"Authorization\", \"Bearer abcdefghijkl\")",
+   "expected": "addHeader(\"Authorization\", \"Bearer [REDACTED]\")",
+   "sensitive": true
+  },
+  {
+   "input": "headers[\"Authorization\"] = \"Bearer abcdefghijkl\"",
+   "expected": "headers[\"Authorization\"] = \"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization => Bearer abcdefghijkl",
+   "expected": "Authorization => [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization -> abcdefghijkl",
+   "expected": "Authorization -> [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization\tBearer abcdefghijkl",
+   "expected": "Authorization\tBearer [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization Bearer abcdefghijkl",
+   "expected": "Authorization Bearer [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization: Negotiate abcdefghijkl",
+   "expected": "Authorization: [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization was granted to users",
+   "expected": "Authorization was granted to users",
+   "sensitive": false
+  },
+  {
+   "input": "bEaReR abc123def456",
+   "expected": "bEaReR [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "tOkEn abc123def456",
+   "expected": "tOkEn [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "tOKEN abc123def456",
+   "expected": "tOKEN [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "session_id==bEaReR myuv77kjoegj",
+   "expected": "session_id==[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "pin2026=abc",
+   "expected": "pin[REDACTED]=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "otp482913=x1",
+   "expected": "otp[REDACTED]=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "cvv123=ok",
+   "expected": "cvv[REDACTED]=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "note pin1234=5678 ok",
+   "expected": "note pin[REDACTED]=[REDACTED] ok",
+   "sensitive": true
+  },
+  {
+   "input": "x/otp-482913",
+   "expected": "x/[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "note x/otp-482913 end",
+   "expected": "note x/[REDACTED] end",
+   "sensitive": true
+  },
+  {
+   "input": "password：x9leak",
+   "expected": "password：[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password->x9leak",
+   "expected": "password->[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Pass­word=x9leak",
+   "expected": "Pass­word=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "pass\\=x9leak",
+   "expected": "pass\\=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "key:abc123zz",
+   "expected": "key:[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Promo code: SPRING",
+   "expected": "Promo code: [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Session: expired",
+   "expected": "Session: [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Token [REDACTED] Authorization: '[REDACTED] /password",
+   "expected": "Token [REDACTED] Authorization: '[REDACTED] /password",
+   "sensitive": false
+  },
+  {
+   "input": "password = \"a b\" and token=xyz123",
+   "expected": "password = \"[REDACTED]\" and token=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password=‏\"bluebirdq\"",
+   "expected": "password=‏\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:‏'bluebirdq'",
+   "expected": "pwd:‏'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=‏\"bluebirdq\" end",
+   "expected": "note token=‏\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=‏\"hunter2x\"",
+   "expected": "password=‏\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:‏'hunter2x'",
+   "expected": "pwd:‏'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=‏\"hunter2x\" end",
+   "expected": "note token=‏\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=‏\"ab12\"",
+   "expected": "password=‏\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:‏'ab12'",
+   "expected": "pwd:‏'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=‏\"ab12\" end",
+   "expected": "note token=‏\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=‏\"CorrectHorseBatteryStaple\"",
+   "expected": "password=‏\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:‏'CorrectHorseBatteryStaple'",
+   "expected": "pwd:‏'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=‏\"CorrectHorseBatteryStaple\" end",
+   "expected": "note token=‏\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=‎\"bluebirdq\"",
+   "expected": "password=‎\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:‎'bluebirdq'",
+   "expected": "pwd:‎'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=‎\"bluebirdq\" end",
+   "expected": "note token=‎\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=‎\"hunter2x\"",
+   "expected": "password=‎\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:‎'hunter2x'",
+   "expected": "pwd:‎'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=‎\"hunter2x\" end",
+   "expected": "note token=‎\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=‎\"ab12\"",
+   "expected": "password=‎\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:‎'ab12'",
+   "expected": "pwd:‎'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=‎\"ab12\" end",
+   "expected": "note token=‎\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=‎\"CorrectHorseBatteryStaple\"",
+   "expected": "password=‎\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:‎'CorrectHorseBatteryStaple'",
+   "expected": "pwd:‎'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=‎\"CorrectHorseBatteryStaple\" end",
+   "expected": "note token=‎\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=​\"bluebirdq\"",
+   "expected": "password=​\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:​'bluebirdq'",
+   "expected": "pwd:​'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=​\"bluebirdq\" end",
+   "expected": "note token=​\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=​\"hunter2x\"",
+   "expected": "password=​\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:​'hunter2x'",
+   "expected": "pwd:​'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=​\"hunter2x\" end",
+   "expected": "note token=​\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=​\"ab12\"",
+   "expected": "password=​\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:​'ab12'",
+   "expected": "pwd:​'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=​\"ab12\" end",
+   "expected": "note token=​\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=​\"CorrectHorseBatteryStaple\"",
+   "expected": "password=​\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:​'CorrectHorseBatteryStaple'",
+   "expected": "pwd:​'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=​\"CorrectHorseBatteryStaple\" end",
+   "expected": "note token=​\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=⁠\"bluebirdq\"",
+   "expected": "password=⁠\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:⁠'bluebirdq'",
+   "expected": "pwd:⁠'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=⁠\"bluebirdq\" end",
+   "expected": "note token=⁠\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=⁠\"hunter2x\"",
+   "expected": "password=⁠\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:⁠'hunter2x'",
+   "expected": "pwd:⁠'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=⁠\"hunter2x\" end",
+   "expected": "note token=⁠\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=⁠\"ab12\"",
+   "expected": "password=⁠\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:⁠'ab12'",
+   "expected": "pwd:⁠'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=⁠\"ab12\" end",
+   "expected": "note token=⁠\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=⁠\"CorrectHorseBatteryStaple\"",
+   "expected": "password=⁠\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:⁠'CorrectHorseBatteryStaple'",
+   "expected": "pwd:⁠'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=⁠\"CorrectHorseBatteryStaple\" end",
+   "expected": "note token=⁠\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=؜\"bluebirdq\"",
+   "expected": "password=؜\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:؜'bluebirdq'",
+   "expected": "pwd:؜'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=؜\"bluebirdq\" end",
+   "expected": "note token=؜\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=؜\"hunter2x\"",
+   "expected": "password=؜\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:؜'hunter2x'",
+   "expected": "pwd:؜'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=؜\"hunter2x\" end",
+   "expected": "note token=؜\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=؜\"ab12\"",
+   "expected": "password=؜\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:؜'ab12'",
+   "expected": "pwd:؜'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=؜\"ab12\" end",
+   "expected": "note token=؜\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=؜\"CorrectHorseBatteryStaple\"",
+   "expected": "password=؜\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:؜'CorrectHorseBatteryStaple'",
+   "expected": "pwd:؜'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=؜\"CorrectHorseBatteryStaple\" end",
+   "expected": "note token=؜\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=\"bluebirdq\"",
+   "expected": "password=\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:'bluebirdq'",
+   "expected": "pwd:'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=\"bluebirdq\" end",
+   "expected": "note token=\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=\"hunter2x\"",
+   "expected": "password=\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:'hunter2x'",
+   "expected": "pwd:'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=\"hunter2x\" end",
+   "expected": "note token=\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=\"ab12\"",
+   "expected": "password=\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:'ab12'",
+   "expected": "pwd:'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=\"ab12\" end",
+   "expected": "note token=\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "password=\"CorrectHorseBatteryStaple\"",
+   "expected": "password=\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:'CorrectHorseBatteryStaple'",
+   "expected": "pwd:'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "note token=\"CorrectHorseBatteryStaple\" end",
+   "expected": "note token=\"[REDACTED]\" end",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization: x mode=Bearer abc123def456",
+   "expected": "Authorization: [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization: abc password=Bearer abc123def456",
+   "expected": "Authorization: [REDACTED] password=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization=abc mode=Bearer abc123def456",
+   "expected": "Authorization=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password=x/Bearer abc123def456",
+   "expected": "password=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "note token=x Basic dXNlcjpwYXNz end",
+   "expected": "note token=[REDACTED] Basic [REDACTED] end",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization: x mode=Bearer abc123def456 ok/token=Qzkleak",
+   "expected": "Authorization: [REDACTED] ok/token=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password=(\"Qzkleak\")",
+   "expected": "password=(\"[REDACTED]\")",
+   "sensitive": true
+  },
+  {
+   "input": "{\"password\": [\"Qzkleak\"]}",
+   "expected": "{\"password\": [\"[REDACTED]\"]}",
+   "sensitive": true
+  },
+  {
+   "input": "pwd=(\"Qzkleak\")",
+   "expected": "pwd=(\"[REDACTED]\")",
+   "sensitive": true
+  },
+  {
+   "input": "password=r\"Qzkleak\"",
+   "expected": "password=r\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "password=b'Qzkleak'",
+   "expected": "password=b'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "pwd:-\"Qzkleak\"",
+   "expected": "pwd:-\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "token={\"Qzkleak\"}",
+   "expected": "token={\"[REDACTED]\"}",
+   "sensitive": true
+  },
+  {
+   "input": "password=([{\"Qzkleak\"}])",
+   "expected": "password=([{\"[REDACTED]\"}])",
+   "sensitive": true
+  },
+  {
+   "input": "api_key = U\"Qzk leak\" ok",
+   "expected": "api_key = U\"[REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "mode=(\"dark\")",
+   "expected": "mode=(\"dark\")",
+   "sensitive": false
+  },
+  {
+   "input": "{\\\"token\\\": \\\"abc123Qzk\\\"}",
+   "expected": "{\\\"token\\\": \\\"[REDACTED]\\\"}",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization: Bearer x9=\\\"Authorization\\\": \"Qzkleak\"",
+   "expected": "Authorization: [REDACTED]\"Authorization\\\": \"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization: Bearer x9=\"Authorization\": \"Qzkleak\"",
+   "expected": "Authorization: [REDACTED]\"Authorization\": \"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "Password=󠀁>Qzkleak",
+   "expected": "Password=󠀁[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "secret=⁠>Qzkleak ok",
+   "expected": "secret=⁠[REDACTED] ok",
+   "sensitive": true
+  },
+  {
+   "input": "password=abc|token = Qzkleak",
+   "expected": "password=[REDACTED]|token = [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password=abc+token = Qzkleak",
+   "expected": "password=[REDACTED]+token = [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password=abc#token = Qzkleak",
+   "expected": "password=[REDACTED]#token = [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password=abc?token = Qzkleak",
+   "expected": "password=[REDACTED]?token = [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password=abc\ttoken = Qzkleak",
+   "expected": "password=[REDACTED]\ttoken = [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "pin=Token abc1|PASSWD = Qzkleak",
+   "expected": "pin=[REDACTED]|PASSWD = [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "pwd=abc𝅳api_key = Qzkleak",
+   "expected": "pwd=[REDACTED]𝅳api_key = [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "'pwd'=abc󠀁user.x-api-key&colon;'Qzkleak'",
+   "expected": "'pwd'=[REDACTED]󠀁user.x-api-key&colon;'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "mode=a|b+c#d?e",
+   "expected": "mode=a|b+c#d?e",
+   "sensitive": false
+  },
+  {
+   "input": "password = @\"Qzkleak\"",
+   "expected": "password = @\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "password=$\"Qzkleak\"",
+   "expected": "[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "token=*'Qzkleak'",
+   "expected": "token=*'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "secret=~\"Qzk leak\" ok",
+   "expected": "secret=~\"[REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "mode=@\"dark\"",
+   "expected": "mode=@\"dark\"",
+   "sensitive": false
+  },
+  {
+   "input": "password=,\"next\"",
+   "expected": "password=,\"next\"",
+   "sensitive": false
+  },
+  {
+   "input": "1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-",
+   "expected": "1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-",
+   "sensitive": false
+  },
+  {
+   "input": "1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-x",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25%25x",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ok ",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password&#61;bluebirdq",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "note pwd&#61;\"blue bird\" ok",
+   "expected": "note [REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "password&#x3d;bluebirdq",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "note pwd&#x3d;\"blue bird\" ok",
+   "expected": "note [REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "password&#X3D;bluebirdq",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "note pwd&#X3D;\"blue bird\" ok",
+   "expected": "note [REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "password&equals;bluebirdq",
+   "expected": "password&equals;[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "note pwd&equals;\"blue bird\" ok",
+   "expected": "note pwd&equals;\"[REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "password\\u003dbluebirdq",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "note pwd\\u003d\"blue bird\" ok",
+   "expected": "note [REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "password\\x3dbluebirdq",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "note pwd\\x3d\"blue bird\" ok",
+   "expected": "note [REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "password&#58;bluebirdq",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "note pwd&#58;\"blue bird\" ok",
+   "expected": "note [REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "password&#x3a;bluebirdq",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "note pwd&#x3a;\"blue bird\" ok",
+   "expected": "note [REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "password&colon;bluebirdq",
+   "expected": "password&colon;[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "note pwd&colon;\"blue bird\" ok",
+   "expected": "note pwd&colon;\"[REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "password\\u003abluebirdq",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "note pwd\\u003a\"blue bird\" ok",
+   "expected": "note [REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "password﻿=﻿bluebirdq",
+   "expected": "password﻿=﻿[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password‏‏‏‏‏‏‏=bluebirdq",
+   "expected": "password‏‏‏‏‏‏‏=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password=‏ bluebirdq",
+   "expected": "password=‏ [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password=‏",
+   "expected": "password=‏",
+   "sensitive": false
+  },
+  {
+   "input": "password:/bluebirdq",
+   "expected": "password:[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "a&#61;b and x&amp;y",
+   "expected": "a&#61;b and x&amp;y",
+   "sensitive": false
+  },
+  {
+   "input": "Tom &amp; Jerry: fun",
+   "expected": "Tom &amp; Jerry: fun",
+   "sensitive": false
+  },
+  {
+   "input": "mode&#61;dark",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "see \\u003d here",
+   "expected": "see \\u003d here",
+   "sensitive": false
+  },
+  {
+   "input": "note password%25253D\"qzbw cnjybv\" ok",
+   "expected": "note password=\"[REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "password%25253Dqzbwcnjybv",
+   "expected": "password=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password%25253D%252522qz bw%252522 x",
+   "expected": "password=\"[REDACTED]\" x",
+   "sensitive": true
+  },
+  {
+   "input": "mode%25253Ddark",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "100%252525 done",
+   "expected": "100%252525 done",
+   "sensitive": false
+  },
+  {
+   "input": "card 4111&nbsp;1111&nbsp;1111&nbsp;1111 ok",
+   "expected": "card [REDACTED] ok",
+   "sensitive": true
+  },
+  {
+   "input": "card 4111\\u00201111\\u00201111\\u00201111",
+   "expected": "card [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "card ٤١١١&#160;١١١١&#160;١١١١&#160;١١١١",
+   "expected": "card [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "see&nbsp;you",
+   "expected": "see&nbsp;you",
+   "sensitive": false
+  },
+  {
+   "input": "&nbsp;",
+   "expected": "&nbsp;",
+   "sensitive": false
+  },
+  {
+   "input": "a\\u0020b",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Step&#32;2",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "pin1234=5678",
+   "expected": "pin[REDACTED]=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password2: x9leak",
+   "expected": "[REDACTED] [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "otp_1=9",
+   "expected": "otp_1=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "token-３=abc",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "pin١٢٣٤=٥٦٧٨",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "secret_2026=hunter",
+   "expected": "[REDACTED]=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "user.pin-1=4821",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "key1:abc123",
+   "expected": "key1:[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "v2=3",
+   "expected": "v2=3",
+   "sensitive": false
+  },
+  {
+   "input": "page2=5",
+   "expected": "page2=5",
+   "sensitive": false
+  },
+  {
+   "input": "id1=7",
+   "expected": "id1=7",
+   "sensitive": false
+  },
+  {
+   "input": "step-2=done",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "123=456",
+   "expected": "123=456",
+   "sensitive": false
+  },
+  {
+   "input": "note pin1234=5678 ok",
+   "expected": "note pin[REDACTED]=[REDACTED] ok",
+   "sensitive": true
+  },
+  {
+   "input": "pin1234",
+   "expected": "pin[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password=x/token=\"Qzkleak\"",
+   "expected": "password=[REDACTED]/token=\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "pin=1/secret=\"Qzk leak\" ok",
+   "expected": "pin=[REDACTED]/secret=\"[REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "token&colon;Qzk/pwd:‏'Qzk9 Leak'",
+   "expected": "token&colon;[REDACTED]/pwd:‏'[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "password=x;token=\"Qzkleak\"",
+   "expected": "password=[REDACTED];token=\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "password=x>token='Qzkleak'",
+   "expected": "password=[REDACTED]>token='[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "password=a=token=\"Qzkleak\"",
+   "expected": "password=[REDACTED]=token=\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "password=x‏token=\"Qzkleak\"",
+   "expected": "password=[REDACTED]‏token=\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "password:/token=\"Qzkleak\"",
+   "expected": "password:/token=\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "password= token=\"Qzkleak\"",
+   "expected": "password= [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password=xtoken=\"Qzkleak\"",
+   "expected": "password=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization: Bearer x/token=\"Qzkleak\"",
+   "expected": "Authorization: [REDACTED]/token=\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization: Bearer token=\"Qzkleak\"",
+   "expected": "Authorization: [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Bearer abc123def/token=\"Qzkleak\"",
+   "expected": "Bearer [REDACTED]/token=\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "note password=Qzx9/passwd=Qzkleak end",
+   "expected": "note password=[REDACTED]/passwd=[REDACTED] end",
+   "sensitive": true
+  },
+  {
+   "input": "api_key=k1/session_id='s 2'/pin=1",
+   "expected": "api_key=[REDACTED]/session_id='[REDACTED]'/pin=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password=x/y/z ok",
+   "expected": "password=[REDACTED] ok",
+   "sensitive": true
+  },
+  {
+   "input": "password=abc/mode=\"dark\"",
+   "expected": "password=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password=x/token=[REDACTED]",
+   "expected": "password=[REDACTED]/token=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password=[REDACTED]/token=\"[REDACTED]\"",
+   "expected": "password=[REDACTED]/token=\"[REDACTED]\"",
+   "sensitive": false
+  },
+  {
+   "input": "token=token=token=\"Qzkleak\"",
+   "expected": "token=[REDACTED]=token=\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "refresh_token := Qzk9Leakpwd:‏'Qzk9 Leak'/",
+   "expected": "refresh_token := [REDACTED]/",
+   "sensitive": true
+  },
+  {
+   "input": "key:checkoutpwd:‏'Qzk9 Leak' ok",
+   "expected": "key:[REDACTED] ok",
+   "sensitive": true
+  },
+  {
+   "input": "password=xpwd\\u003d\"Qzkleak\" ok",
+   "expected": "password=[REDACTED] ok",
+   "sensitive": true
+  },
+  {
+   "input": "password=abc/mode=‏\"dark\"",
+   "expected": "password=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Token balancepin='4821' ok",
+   "expected": "Token [REDACTED] ok",
+   "sensitive": true
+  },
+  {
+   "input": "x//Bearer abc123def456pin='4821'/testid:pay",
+   "expected": "x//Bearer [REDACTED]/testid:pay",
+   "sensitive": true
+  },
+  {
+   "input": "Token balance ok",
+   "expected": "Token balance ok",
+   "sensitive": false
+  },
+  {
+   "input": "x//key:/checkoutpin='4821'=/",
+   "expected": "x//key:[REDACTED]=/",
+   "sensitive": true
+  },
+  {
+   "input": "Bearer abc123def456= \"Authorization\": \"Basic 605db17x\"",
+   "expected": "Bearer [REDACTED] \"Authorization\": \"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "Bearer abc123def456= \"4821\"=x",
+   "expected": "Bearer [REDACTED]=x",
+   "sensitive": true
+  },
+  {
+   "input": "password=xtoken='Qz' 'token': 'Qz2'",
+   "expected": "password=[REDACTED] 'token': '[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "mail x, api_key = 4cFwHDzwugkK==', bearer abc, yumm api_key='Basic Qzleak9'",
+   "expected": "mail x, api_key = [REDACTED]', bearer abc, yumm api_key='[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "Token balance",
+   "expected": "Token balance",
+   "sensitive": false
+  },
+  {
+   "input": "Token balances",
+   "expected": "Token balances",
+   "sensitive": false
+  },
+  {
+   "input": "Token history",
+   "expected": "Token history",
+   "sensitive": false
+  },
+  {
+   "input": "Digest emails",
+   "expected": "Digest emails",
+   "sensitive": false
+  },
+  {
+   "input": "Digest settings",
+   "expected": "Digest settings",
+   "sensitive": false
+  },
+  {
+   "input": "Basic Settings",
+   "expected": "Basic Settings",
+   "sensitive": false
+  },
+  {
+   "input": "Basic Membership",
+   "expected": "Basic Membership",
+   "sensitive": false
+  },
+  {
+   "input": "Bearer instructions",
+   "expected": "Bearer instructions",
+   "sensitive": false
+  },
+  {
+   "input": "ApiKey management",
+   "expected": "ApiKey management",
+   "sensitive": false
+  },
+  {
+   "input": "Bearer abcdefghijklmnopqrst",
+   "expected": "Bearer [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Bearer abc123def456",
+   "expected": "Bearer [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Basic dXNlcjpwYXNz",
+   "expected": "Basic [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "bearer QWxhZGRpbjpvcGVuIHNlc2FtZQ==",
+   "expected": "bearer [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Token tok_live_abcdef",
+   "expected": "Token [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "ApiKey AKIAabcd1234",
+   "expected": "ApiKey [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization: Bearer abc123def456",
+   "expected": "Authorization: [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Authorization: Bearer abcdefghijkl",
+   "expected": "Authorization: [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Proxy-Authorization=Basic abcdefgh",
+   "expected": "Proxy-Authorization=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "pw hunter2-Pa55word!",
+   "expected": "pw [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "hunter2-Pa55word!",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "plan CANARY-SECRET-7f3a",
+   "expected": "plan [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "otp 482913",
+   "expected": "otp [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "your OTP is 482913",
+   "expected": "your OTP is [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "4111 1111 1111 1111",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "4111 1111 1111 1111",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "4111.1111.1111.1111",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "4111%C2%A01111%C2%A01111%C2%A01111",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "mail jane@example.com",
+   "expected": "mail [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "call +20 100 123 4567",
+   "expected": "call [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Tr0ub4dor&3",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "٤١١١ ١١١١ ١١١١ ١١١١",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "۴۱۱۱-۱۱۱۱-۱۱۱۱-۱۱۱۱",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "４１１１　１１１１　１１１１　１１１１",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "５５５５５５５５５５５５４４４４",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "card ٤١١١ ١١١١ ١١١١ ١١١١ end",
+   "expected": "card [REDACTED] end",
+   "sensitive": true
+  },
+  {
+   "input": "4111%25C2%25A01111%25C2%25A01111%25C2%25A01111",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "pay 4111%25201111%25201111%25201111",
+   "expected": "pay [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "pay 4111%2520 1111%25201111%25201111",
+   "expected": "pay [REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes ref. card 4111 1111 1111 1111 end",
+   "expected": "Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes Order notes ref. card ",
+   "sensitive": true
+  },
+  {
+   "input": "password=\"hunter 2x\" ok",
+   "expected": "password=\"[REDACTED]\" ok",
+   "sensitive": true
+  },
+  {
+   "input": "note: password='abc def'",
+   "expected": "note: password='[REDACTED]'",
+   "sensitive": true
+  },
+  {
+   "input": "user[password]=hunter2x",
+   "expected": "user[password]=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password[0]=hunter2x",
+   "expected": "[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password==hunter2x",
+   "expected": "password==[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password＝hunter2x",
+   "expected": "password＝[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "password:hunter2x",
+   "expected": "password:[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "session:abcdef",
+   "expected": "session:[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "%25 = password＝x",
+   "expected": "% = password＝[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "hunter2-Pa55word!/#/password=\"[REDACTED]\"",
+   "expected": "[REDACTED]/#/password=\"[REDACTED]\"",
+   "sensitive": true
+  },
+  {
+   "input": "testid:checkout",
+   "expected": "testid:checkout",
+   "sensitive": false
+  },
+  {
+   "input": "time: 10:30",
+   "expected": "time: 10:30",
+   "sensitive": false
+  },
+  {
+   "input": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn password=hunter2x",
+   "expected": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn passw",
+   "sensitive": true
+  },
+  {
+   "input": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn otp-482913 ok",
+   "expected": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn [REDACTED] ok",
+   "sensitive": true
+  },
+  {
+   "input": "password=hunter2x",
+   "expected": "password=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "session=abcdef",
+   "expected": "session=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "auth=abc123",
+   "expected": "auth=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "card=visa",
+   "expected": "card=[REDACTED]",
+   "sensitive": true
+  },
+  {
+   "input": "user_pin=4821 ok",
+   "expected": "user_pin=[REDACTED] ok",
+   "sensitive": true
+  },
+  {
+   "input": "mode=dark",
+   "expected": "mode=dark",
+   "sensitive": false
+  },
+  {
+   "input": "password reset",
+   "expected": "password reset",
+   "sensitive": false
+  },
+  {
+   "input": "token=[REDACTED]",
+   "expected": "token=[REDACTED]",
+   "sensitive": false
+  },
+  {
+   "input": "password=:redacted",
+   "expected": "password=:redacted",
+   "sensitive": false
+  },
+  {
+   "input": "[REDACTED]",
+   "expected": "[REDACTED]",
+   "sensitive": false
+  },
+  {
+   "input": "طلب رقم ١٢٣٤٥",
+   "expected": "طلب رقم ١٢٣٤٥",
+   "sensitive": false
+  },
+  {
+   "input": "سعر ٢٥٫٠٠",
+   "expected": "سعر ٢٥٫٠٠",
+   "sensitive": false
+  },
+  {
+   "input": "١٢٣٤٥٦",
+   "expected": "١٢٣٤٥٦",
+   "sensitive": false
+  },
+  {
+   "input": "order １２３４",
+   "expected": "order １２３４",
+   "sensitive": false
+  },
+  {
+   "input": "Premium plan",
+   "expected": "Premium plan",
+   "sensitive": false
+  },
+  {
+   "input": "Step 2: Payment",
+   "expected": "Step 2: Payment",
+   "sensitive": false
+  },
+  {
+   "input": "Wallet: $25.00",
+   "expected": "Wallet: $25.00",
+   "sensitive": false
+  },
+  {
+   "input": "Top 10 Deals!",
+   "expected": "Top 10 Deals!",
+   "sensitive": false
+  },
+  {
+   "input": "v2.1/api",
+   "expected": "v2.1/api",
+   "sensitive": false
+  },
+  {
+   "input": "2026-12-19T10:00:00Z",
+   "expected": "2026-12-19T10:00:00Z",
+   "sensitive": false
+  },
+  {
+   "input": "Reset password",
+   "expected": "Reset password",
+   "sensitive": false
+  },
+  {
+   "input": "blue",
+   "expected": "blue",
+   "sensitive": false
+  },
+  {
+   "input": "24/7 support",
+   "expected": "24/7 support",
+   "sensitive": false
+  }
+ ],
+ "numericPropertyValues": [
+  {
+   "input": 4111111111111111,
+   "expected": "[REDACTED]"
+  },
+  {
+   "input": 5555555555554444,
+   "expected": "[REDACTED]"
+  },
+  {
+   "input": -4111111111111111,
+   "expected": "[REDACTED]"
+  },
+  {
+   "input": 378282246310005,
+   "expected": "[REDACTED]"
+  },
+  {
+   "input": 4111111111111112,
+   "expected": 4111111111111112
+  },
+  {
+   "input": 123456,
+   "expected": 123456
+  },
+  {
+   "input": 1734567890123,
+   "expected": 1734567890123
+  },
+  {
+   "input": 20261219,
+   "expected": 20261219
+  },
+  {
+   "input": 4111111111111111.5,
+   "expected": 4111111111111111.5
+  },
+  {
+   "input": 0,
+   "expected": 0
+  }
+ ]
+}
