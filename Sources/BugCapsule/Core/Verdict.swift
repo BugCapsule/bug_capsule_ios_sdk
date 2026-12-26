@@ -92,6 +92,13 @@ public func assessAttempt(_ r: ReplayReport) -> AttemptAssessment {
         reasons.append("capsule has no failure assertion")
     case .error:
         reasons.append("replay error: \(r.message ?? "unknown")")
+        // Match the CLI preflight and socket errors reported by Flutter clients.
+        let message = r.message ?? ""
+        let socketErrors = ["socketexception", "connection refused", "timed out", "no route to host", "unreachable", "connection reset"]
+        if message.hasPrefix("replay server unreachable: ") ||
+            (message.hasPrefix("could not load capsule:") && socketErrors.contains(where: { message.lowercased().contains($0) })) {
+            codes.insert("transport.unreachable")
+        }
     case .notReproduced:
         if r.expectedSignature == nil { reasons.append("no expected failure to check") }
         if let expected = r.eventsExpected, r.eventsDispatched < expected {
