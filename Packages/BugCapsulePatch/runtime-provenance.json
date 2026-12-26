@@ -1,37 +1,18 @@
 {
-  "engineSourceCommit": "84e0431ed5c1cffb4a2b3606f9f00fe7d1ba0179",
-  "compiledInputsEquivalentTo": "d7219ecab426d01e55c721cfc169df0aa4d8d53e",
-  "comparedPaths": [
-    "core/src",
-    "bindings/src",
-    "core/Cargo.toml",
-    "bindings/Cargo.toml",
-    "Cargo.toml",
-    "Cargo.lock",
-    "tools/build-native.sh"
-  ],
-  "build": "Rust 1.99.1 (cargo +1.99.1); cargo --locked --release; tools/build-native.sh all; built 2026-11-08 10:57 +02:00 with the engine work tree at 84e0431 (committed 10:55; the next commit, 10:58, changed only evidence/internal-pilot-host/evidence.json)",
-  "buildLogSha256": "0876d4335e4393c58a79e576b3f261bdc5d83dfa01f66a3e7f4b8f16b50a0285 (build log kept privately by the operator)",
-  "machOUuids": {
-    "ios-arm64": "C5A27567-AE81-399C-99CD-6A88F4E6D077",
-    "ios-arm64_x86_64-simulator arm64": "E8A4D017-807D-3B2A-B9E5-4D57E32EEF6B",
-    "ios-arm64_x86_64-simulator x86_64": "66D7A145-1EAB-3183-963C-2C968E74302A"
-  },
-  "platforms": [
-    "ios-arm64",
-    "ios-arm64_x86_64-simulator"
-  ],
-  "scope": "Bundled original-app runtime; no runtime executable downloads. Engine dist/apple output copied byte-for-byte into this package (commit 2f0c7ce) and exercised unchanged in the 2026-11-08/09 simulator pilot. Not a bitwise rebuild attestation.",
-  "previousProvenance": "Replaces a stale record (engine dcc0808, compiled inputs equivalent to 8dd6d43, framework binaries 23cb9145.../09af9d00...) that described the November 1 candidate binaries, not the bundled ones.",
+  "engineSourceCommit": "b3f5412bdb0538f480683bda333618f10a31cd25",
+  "compiledInputsEquivalentTo": "b3f5412bdb0538f480683bda333618f10a31cd25",
+  "buildLogSha256": "c7ba08ee48ab5968cdc75566b6b18c4cd37ff042203b79818c29f660bc302699",
+  "rustToolchain": "1.99.1",
   "files": {
     "Info.plist": "a116460661f7e29a1092119a628d2641cd680eb15b664aab59da9edcd693a29a",
-    "ios-arm64/BcpatchRuntime.framework/BcpatchRuntime": "66862e09ba500327a9ca74a225ddde2ba8ff1a2aa266d2e13e044337591e54d1",
+    "ios-arm64/BcpatchRuntime.framework/BcpatchRuntime": "a159a4fa77c88173477a74053916c4c903c35d285e2793590bf7b105c77c16bd",
     "ios-arm64/BcpatchRuntime.framework/Headers/bcpatch.h": "c83b82b268ec32bc22779fc72276e1463546a9e9489a6ec2076efb5af1f46e73",
     "ios-arm64/BcpatchRuntime.framework/Info.plist": "7d1b1592ab9d98f1ce00ad5a61386b7895aff24cff210cb285a884521362831d",
     "ios-arm64/BcpatchRuntime.framework/Modules/module.modulemap": "f1c7240255ccff0be8cd66691c09d80f7bb1876644da79ffd7f1c8c9ae1cb7ee",
-    "ios-arm64_x86_64-simulator/BcpatchRuntime.framework/BcpatchRuntime": "be9d3073da29aee556a8c85e7c7fc1d0adec069e1999cea7acd7441076b0738b",
+    "ios-arm64_x86_64-simulator/BcpatchRuntime.framework/BcpatchRuntime": "736533d8d1361ec3abc116f43f4808059f95c77dd1a157e0689e8a685069b987",
     "ios-arm64_x86_64-simulator/BcpatchRuntime.framework/Headers/bcpatch.h": "c83b82b268ec32bc22779fc72276e1463546a9e9489a6ec2076efb5af1f46e73",
     "ios-arm64_x86_64-simulator/BcpatchRuntime.framework/Info.plist": "7d7f4e5ef01432279d13740d58f2a354943292e7d4ef982301ee584dee08a741",
     "ios-arm64_x86_64-simulator/BcpatchRuntime.framework/Modules/module.modulemap": "f1c7240255ccff0be8cd66691c09d80f7bb1876644da79ffd7f1c8c9ae1cb7ee"
-  }
+  },
+  "build": "RUSTUP_TOOLCHAIN=1.99.1 CARGO_BUILD_JOBS=2 bash tools/build-native.sh all"
 }

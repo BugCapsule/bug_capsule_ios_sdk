@@ -1,3 +1,7 @@
+## 0.5.1 — 2026-12-27
+
+- Bound patch receipt diagnostics and repair queued reports from earlier app versions.
+
 ## 0.5.0 — 2026-12-18
 
 - Distinguish failure scenarios within a session. Check coverage before sending queued recordings. Older servers continue to receive uploads.
