@@ -9,13 +9,10 @@ asset is required to resolve it. Existing nested local checkouts have a compatib
 product forwarding to the root implementation.
 
 `Packages/BugCapsulePatch/runtime-provenance.json` records the actual engine source,
-compiled-input equivalence and SHA256 for every XCFramework file. The binary was
-built from engine 84e0431 with Rust 1.99.1/locked dependencies (`tools/build-native.sh
-all`) and copied byte-for-byte from the engine's `dist/apple` output; the same bytes
-ran in the simulator pilot. It was not rebuilt from the later equivalent source;
-this is not an independent reproducibility attestation. The manifest records the
-exact later comparison commit and the Mach-O UUIDs. Device arm64 and Simulator
-arm64/x86_64 are included.
+Rust toolchain, build log digest and SHA256 for every XCFramework file. The
+0.5.1 package contains a fresh build from engine b3f5412 with locked dependencies
+and Rust 1.99.1. The framework supports arm64 on devices and arm64 and x86_64
+in the simulator. Earlier simulator pilot results apply to the previous binary.
 
 Run `python3 scripts/verify-patch-runtime.py` before packaging. Run
 `sh scripts/package-release.sh` for core build/tests and a complete source archive
