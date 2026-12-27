@@ -238,7 +238,7 @@ enum EaPrivacy {
         let u = Array(text.utf16)
         var spans: [Range<Int>] = []
         // Groups of one run, flat (D62 c: no per-group allocation): start, length, and their digits in `flat` from
-        // `first[k]` (255 = an astral digit unit, which never passes Luhn).
+        // `first[k]`.
         var gAt: [Int] = []
         var gLen: [Int] = []
         var first: [Int] = []
@@ -251,24 +251,25 @@ enum EaPrivacy {
             for g in digitGroup.re.matches(in: text, range: m.range) {
                 let a = g.range.location
                 guard startsWithNd(u, a) else { continue }
-                // The backend's `scriptRuns`: a BMP digit belongs to the run of its zero; each unit of an astral digit
-                // is a run of its own.
-                var zero: Int? = nil
-                for k in a..<(a + g.range.length) {
-                    var z: Int? = nil
-                    var d: UInt8 = 255
-                    if let sc = Unicode.Scalar(u[k]), sc.properties.generalCategory == .decimalNumber, let v = sc.properties.numericValue {
-                        d = UInt8(v)
-                        z = Int(u[k]) - Int(v)
-                    }
-                    if z == nil || z != zero {
+                // Count digits by scalar and keep replacement boundaries in UTF-16.
+                var zero = -1
+                var k = a
+                while k < a + g.range.length {
+                    let width = UTF16.isLeadSurrogate(u[k]) ? 2 : 1
+                    let code = width == 2
+                        ? 0x10000 + ((Int(u[k]) - 0xd800) << 10) + Int(u[k + 1]) - 0xdc00
+                        : Int(u[k])
+                    guard let value = Unicode.Scalar(code)?.properties.numericValue else { break }
+                    let z = code - Int(value)
+                    if z != zero {
                         gAt.append(k)
                         gLen.append(0)
                         first.append(flat.count)
                     }
                     zero = z
-                    gLen[gLen.count - 1] += 1
-                    flat.append(d)
+                    gLen[gLen.count - 1] += width
+                    flat.append(UInt8(value))
+                    k += width
                 }
             }
             first.append(flat.count)
@@ -291,7 +292,7 @@ enum EaPrivacy {
         return spans
     }
 
-    /// Luhn over `flat[from..<to]`; a 255 (astral digit unit) never passes.
+    /// Luhn over `flat[from..<to]`.
     private static func luhnFlat(_ flat: [UInt8], _ from: Int, _ to: Int) -> Bool {
         var sum = 0
         var k = 0

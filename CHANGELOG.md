@@ -1,4 +1,6 @@
-## 0.5.1-preview.1
+## 0.6.0
+
+- Redact card numbers written with supplementary Unicode digits and preserve adjacent text across mixed digit scripts.
 
 - Experience Analytics privacy scrub: a property, label, screen name or route
   value with a long chain of key words before a mark (for example
@@ -169,6 +171,10 @@
   HTTP date, capped at one day.
 - `RemoteCaptureConfig.experience` exposes the project's `experience` block.
   When the backend omits it, the cached config is byte-identical to before.
+
+## 0.5.1 — 2026-12-27
+
+- Bound patch receipt diagnostics and repair queued reports from earlier app versions.
 
 ## 0.5.0 — 2026-12-18
 

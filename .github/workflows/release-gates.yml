@@ -6,7 +6,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 scripts/test-patch-runtime-package.py
-      - run: swift test
+      # Measure privacy CPU budgets in the same optimized configuration customers ship.
+      - run: swift test -c release -Xswiftc -enable-testing
       - run: swift test -c release -Xswiftc -enable-testing --filter ReplayProtocolTests/testGate
       - run: sh scripts/package-release.sh
       - run: python3 scripts/test-release-consumer.py dist/bugcapsule-ios-*.tar.gz

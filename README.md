@@ -27,7 +27,7 @@ bugcapsule regress ─► runs in CI from now on
 - [Monitoring](#monitoring)
 - [Emergency recovery (feature guards)](#emergency-recovery-feature-guards)
 - [Privacy](#privacy)
-- [Experience Analytics (opt-in, unreleased)](#experience-analytics-opt-in-unreleased)
+- [Experience Analytics (opt-in)](#experience-analytics-opt-in)
 - [Going to production](#going-to-production)
 - [Limitations](#limitations)
 - [Demo app](#demo-app)
@@ -45,13 +45,13 @@ bugcapsule regress ─► runs in CI from now on
 
 In Xcode, choose **File → Add Package Dependencies…**, enter
 `https://github.com/BugCapsule/bug_capsule_ios_sdk.git` and pick the exact
-version `0.5.0`. Add **`BugCapsule`** to your app target and
+version `0.6.0`. Add **`BugCapsule`** to your app target and
 **`BugCapsuleXCTest`** to your UI test target.
 
 Or in a `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/BugCapsule/bug_capsule_ios_sdk.git", exact: "0.5.0"),
+.package(url: "https://github.com/BugCapsule/bug_capsule_ios_sdk.git", exact: "0.6.0"),
 
 // app target
 .product(name: "BugCapsule", package: "bug_capsule_ios_sdk"),
@@ -639,7 +639,7 @@ and wins over `BugCapsuleConfig.collectionEnabled` (default `true`).
 `setCollectionEnabled(true)` takes effect at the next launch if collection was
 off in this process.
 
-## Experience Analytics (opt-in, unreleased)
+## Experience Analytics (opt-in)
 
 Product analytics for screens, taps and funnels, with optional masked visual
 recording. It is off unless the app calls `start()`, the user grants
@@ -775,13 +775,13 @@ See [capture, privacy, limits and platform examples](docs/screenshots-v1.md).
 ## Optional signed patch runtime
 
 Select **BugCapsulePatch** from the same repository-root SwiftPM dependency at
-`0.5.0`. The product links the existing core SDK and an embedded, pinned
+`0.6.0`. The product links the existing core SDK and an embedded, pinned
 XCFramework for iOS arm64 and iOS Simulator arm64/x86_64. It requires iOS15+; the
 core SDK's macOS support is unchanged, but the patch API is iOS-only. No second
 repository, local path dependency or runtime binary download is needed.
 
 ```swift
-.package(url: "https://github.com/BugCapsule/bug_capsule_ios_sdk.git", exact: "0.5.0")
+.package(url: "https://github.com/BugCapsule/bug_capsule_ios_sdk.git", exact: "0.6.0")
 // In your iOS target dependencies:
 .product(name: "BugCapsule", package: "bug_capsule_ios_sdk"),
 .product(name: "BugCapsulePatch", package: "bug_capsule_ios_sdk")
