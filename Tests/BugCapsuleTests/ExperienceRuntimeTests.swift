@@ -80,6 +80,19 @@ final class ExperienceRuntimeTests: XCTestCase {
 
     // MARK: -
 
+    func testWithdrawalDuringStartupWinsOverStoredGrant() async throws {
+        startSDK()
+        BugCapsuleExperience.setConsent(analytics: true, recording: true)
+        startExperience(consent: false)
+        BugCapsuleExperience.setConsent(analytics: false)
+        let store = ExperienceStore(root: experienceDir)
+        await waitUntil { store.get(ExperienceEngine.consentRecording) == "0" }
+        XCTAssertEqual(store.get(ExperienceEngine.consentAnalytics), "0")
+        XCTAssertEqual(store.get(ExperienceEngine.consentRecording), "0")
+        XCTAssertFalse(BugCapsuleExperience.status.analyticsConsent)
+        XCTAssertFalse(BugCapsuleExperience.status.recordingConsent)
+    }
+
     func testNotStartedChangesNothing() async throws {
         startSDK()
         await waitUntil { self.box.requests.contains { $0.0 == "/v1/sdk/config" } }

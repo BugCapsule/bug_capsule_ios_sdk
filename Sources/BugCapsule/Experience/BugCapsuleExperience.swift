@@ -249,6 +249,10 @@ public enum BugCapsuleExperience {
 
     private static func persistBeforeStart(analytics: Bool?, recording: Bool?) {
         guard let root = storageRoot(session: BugCapsuleSession.current) else { return }
+        persistConsent(root: root, analytics: analytics, recording: recording)
+    }
+
+    fileprivate static func persistConsent(root: URL, analytics: Bool?, recording: Bool?) {
         let store = ExperienceStore(root: root)
         if let analytics { store.put(ExperienceEngine.consentAnalytics, analytics ? "1" : "0") }
         if let recording { store.put(ExperienceEngine.consentRecording, recording ? "1" : "0") }
@@ -394,6 +398,9 @@ final class ExperienceController: @unchecked Sendable {
     private var _engine: ExperienceEngine?
     private var queue: [(ExperienceEngine) -> Void] = []
     private var disposed = false
+    // A choice made during startup takes precedence over the saved answer.
+    private var analyticsChanged = false
+    private var recordingChanged = false
     private var _consentAnalytics: Bool
     private var _consentRecording: Bool
     private var recordingAnswered: Bool
@@ -466,9 +473,11 @@ final class ExperienceController: @unchecked Sendable {
         let ca = store.get(ExperienceEngine.consentAnalytics) == "1"
         let rv = store.get(ExperienceEngine.consentRecording)
         lock.locked {
-            _consentAnalytics = ca
-            _consentRecording = ca && rv == "1"
-            recordingAnswered = rv != nil
+            if !analyticsChanged { _consentAnalytics = ca }
+            if !recordingChanged {
+                _consentRecording = _consentAnalytics && rv == "1"
+                recordingAnswered = rv != nil
+            }
         }
         let transport = overrides?.transport ?? s.config.backend.map { HTTPExperienceTransport(backend: $0) }
         var factory = overrides?.recorderFactory
@@ -550,7 +559,11 @@ final class ExperienceController: @unchecked Sendable {
 
     func setConsent(analytics: Bool?, recording: Bool?) {
         lock.locked {
-            if let analytics { _consentAnalytics = analytics }
+            if let analytics {
+                analyticsChanged = true
+                _consentAnalytics = analytics
+            }
+            if recording != nil || analytics == false { recordingChanged = true }
             if let recording {
                 _consentRecording = recording
                 recordingAnswered = true
@@ -559,6 +572,14 @@ final class ExperienceController: @unchecked Sendable {
         }
         scheduler.post { [self] in
             guard let e = engine else {
+                if lock.locked({ disposed }), let s = session {
+                    let root = overrides?.storageDirectory ?? s.store?.root ?? s.overrides?.storageDirectory ?? (try? CapsuleStore.defaultRoot())
+                    if let root {
+                        BugCapsuleExperience.persistConsent(root: root.appendingPathComponent("experience", isDirectory: true),
+                                                            analytics: analytics, recording: recording)
+                    }
+                    return
+                }
                 lock.locked {
                     let (a0, r0) = pendingWrite ?? (nil, nil)
                     pendingWrite = (analytics ?? a0, recording ?? r0)
@@ -567,7 +588,7 @@ final class ExperienceController: @unchecked Sendable {
             }
             if let analytics { e.store.put(ExperienceEngine.consentAnalytics, analytics ? "1" : "0") }
             if recording != nil || analytics == false {
-                e.store.put(ExperienceEngine.consentRecording, consentRecording ? "1" : "0")
+                e.store.put(ExperienceEngine.consentRecording, analytics != false && recording == true ? "1" : "0")
             }
             if analytics == false {
                 e.onAnalyticsConsentWithdrawn()
