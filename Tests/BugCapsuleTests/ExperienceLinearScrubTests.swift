@@ -420,8 +420,18 @@ extension ExperienceLinearScrubTests {
                             func v(_ n: Int) -> String { Self.chain(u, max(1, (n / 8) / (u as NSString).length), m, r, t, n) }
                             // 248 and 992 units: with the surfaces' `/` or `id/` prefix still under the 1,024 cut (a cut
                             // value is another shape: at 1,024 the screen key loses the tail).
-                            let small = Self.bestMs { f(v(248)) }
-                            let big = Self.bestMs { f(v(992)) }
+                            // Measure the scrubber, not test-string construction. bestMs only
+                            // repeats above 3 ms, but this growth gate starts at 2 ms.
+                            let shortInput = v(248), longInput = v(992)
+                            var small = Self.cpuMs { f(shortInput) }
+                            var big = Self.cpuMs { f(longInput) }
+                            if big > 2 {
+                                // Use the same five samples for both sides of the ratio.
+                                for _ in 0..<4 {
+                                    small = min(small, Self.cpuMs { f(shortInput) })
+                                    big = min(big, Self.cpuMs { f(longInput) })
+                                }
+                            }
                             shapes += 1
                             if big > 2 && big > 8 * small {
                                 over.append(String(format: "%@ %@ %@ %@ %@ %.2f -> %.2f ms", sn, u, m, r.debugDescription, t, small, big))
