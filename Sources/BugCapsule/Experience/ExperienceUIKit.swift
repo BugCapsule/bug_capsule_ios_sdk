@@ -940,7 +940,7 @@
             forceKey = true
             let interval: TimeInterval = Double(intervalMs) / 1000.0
             let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.tick() }
+                MainActor.assumeIsolated { _ = self?.tick() }
             }
             t.tolerance = 0.05
             RunLoop.main.add(t, forMode: .common)
