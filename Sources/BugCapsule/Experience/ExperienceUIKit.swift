@@ -931,18 +931,21 @@
                 running = true
                 sink = s
             }
-            DispatchQueue.main.async { [self] in
-                MainActor.assumeIsolated {
-                    forceKey = true
-                    let t = Timer(timeInterval: Double(intervalMs) / 1000, repeats: true) { [weak self] _ in
-                        MainActor.assumeIsolated { self?.tick() }
-                    }
-                    t.tolerance = 0.05
-                    RunLoop.main.add(t, forMode: .common)
-                    timer = t
-                    tick()
-                }
+            DispatchQueue.main.async { [self] in installTimer() }
+        }
+
+        @MainActor
+        private func installTimer() {
+            guard lock.locked({ running }) else { return }
+            forceKey = true
+            let interval: TimeInterval = Double(intervalMs) / 1000.0
+            let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tick() }
             }
+            t.tolerance = 0.05
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
+            tick()
         }
 
         func promote() {
