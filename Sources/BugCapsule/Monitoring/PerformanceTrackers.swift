@@ -119,30 +119,70 @@ final class AppHangTracker: @unchecked Sendable {
     private let mainThread: UInt32
     private let isForeground: @Sendable () -> Bool
     private let onHang: @Sendable ([ThreadSample]) -> Void
+    /// The measured length of a reported hang (seconds), once the main thread responds again.
+    private let onHangEnd: (@Sendable (TimeInterval) -> Void)?
     private let lock = NSLock()
     private var running = false
+    /// Uptime of the main run loop's latest wake-up / source pass, stamped on the main thread. While the
+    /// main thread is blocked nothing stamps, so the last stamp marks when the blocking work began.
+    private var lastMainActivity: TimeInterval = 0
+    private var observer: CFRunLoopObserver?
 
     init(
         threshold: TimeInterval, mainThread: UInt32, isForeground: @escaping @Sendable () -> Bool,
-        onHang: @escaping @Sendable ([ThreadSample]) -> Void
+        onHang: @escaping @Sendable ([ThreadSample]) -> Void, onHangEnd: (@Sendable (TimeInterval) -> Void)? = nil
     ) {
         self.threshold = threshold
         self.mainThread = mainThread
         self.isForeground = isForeground
         self.onHang = onHang
+        self.onHangEnd = onHangEnd
     }
 
     var isRunning: Bool { lock.locked { running } }
 
     func start() {
         lock.locked { running = true }
+        onMain { [self] in installObserver() }
         let thread = Thread { [self] in loop() }
         thread.name = "com.bugcapsule.app-hang"
         thread.qualityOfService = .utility
         thread.start()
     }
 
-    func stop() { lock.locked { running = false } }
+    func stop() {
+        lock.locked { running = false }
+        onMain { [self] in
+            let o: CFRunLoopObserver? = lock.locked {
+                defer { observer = nil }
+                return observer
+            }
+            if let o { CFRunLoopRemoveObserver(CFRunLoopGetMain(), o, .commonModes) }
+        }
+    }
+
+    private func onMain(_ work: @escaping @Sendable () -> Void) {
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
+    private func installObserver() {
+        guard lock.locked({ running && observer == nil }) else { return }
+        let activities: CFRunLoopActivity = [.afterWaiting, .beforeTimers, .beforeSources]
+        guard let o = CFRunLoopObserverCreateWithHandler(nil, activities.rawValue, true, 0, { [weak self] _, _ in
+            guard let self else { return }
+            let now = uptime()
+            self.lock.locked { self.lastMainActivity = now }
+        }) else { return }
+        lock.locked { observer = o }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
+    }
+
+    /// When the hang began: the main run loop's last activity, no earlier than the last answered ping
+    /// and no later than the ping that went unanswered.
+    static func hangStart(lastActivity: TimeInterval, lastResponse: TimeInterval, pinged: TimeInterval) -> TimeInterval {
+        guard lastActivity > 0 else { return pinged }
+        return min(max(lastActivity, lastResponse), pinged)
+    }
 
     /// All threads; main sampled on its own when the sampler missed it.
     private func sample() -> [ThreadSample] {
@@ -157,20 +197,40 @@ final class AppHangTracker: @unchecked Sendable {
     }
 
     private func loop() {
+        var lastResponse: TimeInterval = 0
+        final class Answer: @unchecked Sendable {
+            let lock = NSLock()
+            var at: TimeInterval = 0
+        }
         while isRunning {
             if !isForeground() {
                 Thread.sleep(forTimeInterval: 0.5)
                 continue
             }
             let responded = DispatchSemaphore(value: 0)
-            DispatchQueue.main.async { responded.signal() }
+            let answer = Answer()
+            let pinged = uptime()
+            DispatchQueue.main.async {
+                let now = uptime()
+                answer.lock.locked { answer.at = now }
+                responded.signal()
+            }
             if responded.wait(timeout: .now() + threshold) == .timedOut {
-                if isRunning && isForeground() {
+                // Read before the main thread can stamp again: this is the hang's start.
+                let activity = lock.locked { lastMainActivity }
+                let reported = isRunning && isForeground()
+                if reported {
                     onHang(sample())
                 }
                 // One report per hang: wait for the main thread to come back.
                 responded.wait()
+                let ended = answer.lock.locked { answer.at }
+                if reported, isRunning {
+                    let start = Self.hangStart(lastActivity: activity, lastResponse: lastResponse, pinged: pinged)
+                    onHangEnd?(max(0, ended - start))
+                }
             }
+            lastResponse = answer.lock.locked { answer.at }
             Thread.sleep(forTimeInterval: min(0.5, threshold / 2))
         }
     }

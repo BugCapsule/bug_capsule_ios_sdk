@@ -153,9 +153,63 @@ public enum BugCapsule {
 
     /// Stops the SDK and forgets the session (tests).
     public static func resetForTesting() async {
+        BugCapsuleExperience.resetForTesting()
         await BugCapsuleSession.current?.dispose()
         BugCapsuleSession.current = nil
         Postconditions.shared.removeAll()
+        collectionLock.locked { pendingCollection = nil }
+    }
+
+    // MARK: collection consent
+
+    private static let collectionLock = NSLock()
+    nonisolated(unsafe) private static var pendingCollection: Bool?
+    static let collectionChoiceFile = "collection_choice"
+
+    /// Consent switch. False stops capture (capsules), monitoring and
+    /// Experience Analytics now, sends nothing more, and deletes what was
+    /// queued or saved on the device (capsules, monitoring events, crash
+    /// journals, Experience Analytics queues). True turns collection back
+    /// on; when it was off in this process, everything starts at the next
+    /// launch. The choice is persisted and wins over
+    /// `BugCapsuleConfig.collectionEnabled` at every later launch. Callable
+    /// before `start`. Emergency guards are not affected.
+    public static func setCollectionEnabled(_ enabled: Bool) {
+        guard let s = BugCapsuleSession.current else {
+            collectionLock.locked { pendingCollection = enabled }
+            return
+        }
+        s.setCollectionEnabled(enabled)
+    }
+
+    /// Whether BugCapsule collects in this process (the choice made before
+    /// `start` when it has not started yet; true by default).
+    public static var isCollectionEnabled: Bool {
+        if let s = BugCapsuleSession.current { return s.isCollectionEnabled }
+        return collectionLock.locked { pendingCollection } ?? true
+    }
+
+    /// The effective choice at start: a choice made before `start` (then
+    /// persisted), else the persisted one, else the config default.
+    static func resolveCollection(root: URL, configDefault: Bool) -> Bool {
+        let file = root.appendingPathComponent(collectionChoiceFile)
+        if let pending = collectionLock.locked({ () -> Bool? in
+            defer { pendingCollection = nil }
+            return pendingCollection
+        }) {
+            writeCollectionChoice(root: root, pending)
+            return pending
+        }
+        switch (try? String(contentsOf: file, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "1": return true
+        case "0": return false
+        default: return configDefault
+        }
+    }
+
+    static func writeCollectionChoice(root: URL, _ enabled: Bool) {
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try? FileIO.writeAtomically(Data((enabled ? "1" : "0").utf8), to: root.appendingPathComponent(collectionChoiceFile))
     }
 }
 

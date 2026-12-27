@@ -54,6 +54,8 @@ public final class BugCapsuleNavigation: BugCapsuleIntegration, @unchecked Senda
             if let backStack { self.backStack = backStack }
             return session
         }
+        // Experience Analytics screens (its own consent and switches), before the capsule gate.
+        BugCapsuleExperience.onRouteDeclared(location, action: action)
         guard let s, s.isObserving else { return }
         let redacted = s.redactor.redactURL(location)
         s.record(EventTypes.route, ["location": .string(redacted), "source": .string(source), "action": .string(action)])

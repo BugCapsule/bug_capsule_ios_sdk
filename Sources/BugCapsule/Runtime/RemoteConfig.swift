@@ -30,6 +30,10 @@ public struct RemoteCaptureConfig: Sendable, Equatable {
     /// Lowers the per-payload interaction limit (capsule-v2 §7; encoded
     /// JSON bytes, at most 64 KiB). Nil when the backend did not send it.
     public var maxInteractionPayloadBytes: Int?
+    /// The `experience` block (Experience Analytics settings), as sent. Nil
+    /// when the backend did not send it (older backends, projects without
+    /// the feature): Experience Analytics then stays off.
+    public var experience: JSONObject? = nil
 
     public init(
         enabled: Bool = true, sampleRate: Double = 1, maxCapsuleBytes: Int = 5 * 1024 * 1024,
@@ -106,6 +110,8 @@ public struct RemoteCaptureConfig: Sendable, Equatable {
         tracePropagationTargets = j["tracePropagationTargets"]?.arrayValue?.compactMap(\.stringValue)
         disabledAdapters = (j["disabledAdapters"]?.arrayValue ?? []).compactMap(\.stringValue)
         maxInteractionPayloadBytes = j["maxInteractionPayloadBytes"]?.intValue.map { min(max($0, 0), 64 * 1024) }
+        // Not an object (or absent): Experience Analytics is off; never a parse error.
+        experience = j["experience"]?.objectValue
     }
 
     public var json: JSONValue {
@@ -121,6 +127,8 @@ public struct RemoteCaptureConfig: Sendable, Equatable {
         if let tracePropagationTargets { o["tracePropagationTargets"] = .array(tracePropagationTargets.map { .string($0) }) }
         if !disabledAdapters.isEmpty { o["disabledAdapters"] = .array(disabledAdapters.map { .string($0) }) }
         if let maxInteractionPayloadBytes { o["maxInteractionPayloadBytes"] = .int(maxInteractionPayloadBytes) }
+        // Only when present, so the cache of projects without the feature is byte-identical.
+        if let experience { o["experience"] = .object(experience) }
         return .object(o)
     }
 }
