@@ -80,6 +80,65 @@ final class ExperienceRuntimeTests: XCTestCase {
 
     // MARK: -
 
+    /// A stalled upload owns the engine queue. Killing the process at any point
+    /// before it resumes must leave no affirmative answer on disk.
+    func testWithdrawalIsDurableWithSuspendedEngineAndImmediateRestart() async throws {
+        startSDK()
+        let stalled = TaskScheduler(clock: FakeClock())
+        var overrides = ExperienceTestOverrides()
+        overrides.uikit = false
+        overrides.scheduler = stalled
+        BugCapsuleExperience.testOverrides = overrides
+        BugCapsuleExperience.setConsent(analytics: true, recording: true)
+        BugCapsuleExperience.start()
+        stalled.drain()
+        let store = ExperienceStore(root: experienceDir)
+        XCTAssertEqual(store.get(ExperienceEngine.consentAnalytics), "1")
+        XCTAssertEqual(store.get(ExperienceEngine.consentRecording), "1")
+        BugCapsuleExperience.setConsent(analytics: nil, recording: false)
+        XCTAssertEqual(store.get(ExperienceEngine.consentRecording), "0")
+        XCTAssertEqual(store.get(ExperienceEngine.consentAnalytics), "1")
+        BugCapsuleExperience.setConsent(analytics: true, recording: true)
+        BugCapsuleExperience.setConsent(analytics: false)
+        XCTAssertEqual(store.get(ExperienceEngine.consentAnalytics), "0")
+        XCTAssertEqual(store.get(ExperienceEngine.consentRecording), "0")
+        BugCapsuleExperience.stop()
+        let next = TaskScheduler(clock: FakeClock())
+        overrides.scheduler = next
+        BugCapsuleExperience.testOverrides = overrides
+        BugCapsuleExperience.start()
+        next.drain()
+        XCTAssertEqual(BugCapsuleExperience.status.state, .consentRequired)
+        XCTAssertFalse(BugCapsuleExperience.consent.analytics)
+        XCTAssertFalse(BugCapsuleExperience.consent.recording)
+        // Even a newly granted answer cannot be overwritten by a delayed
+        // consent write from the stopped controller.
+        BugCapsuleExperience.setConsent(analytics: true, recording: false)
+        next.drain()
+        stalled.drain()
+        XCTAssertEqual(store.get(ExperienceEngine.consentAnalytics), "1")
+        XCTAssertEqual(store.get(ExperienceEngine.consentRecording), "0")
+    }
+
+    func testWithdrawalPrecedesPendingStartupAndSurvivesOldQueue() async throws {
+        startSDK()
+        let queue = TaskScheduler(clock: FakeClock())
+        var overrides = ExperienceTestOverrides()
+        overrides.uikit = false
+        overrides.scheduler = queue
+        BugCapsuleExperience.testOverrides = overrides
+        BugCapsuleExperience.setConsent(analytics: true, recording: true)
+        BugCapsuleExperience.start()
+        BugCapsuleExperience.setConsent(analytics: false)
+        let store = ExperienceStore(root: experienceDir)
+        XCTAssertEqual(store.get(ExperienceEngine.consentAnalytics), "0")
+        XCTAssertEqual(store.get(ExperienceEngine.consentRecording), "0")
+        queue.drain()
+        XCTAssertEqual(store.get(ExperienceEngine.consentAnalytics), "0")
+        XCTAssertEqual(store.get(ExperienceEngine.consentRecording), "0")
+        XCTAssertEqual(BugCapsuleExperience.status.state, .consentRequired)
+    }
+
     func testWithdrawalDuringStartupWinsOverStoredGrant() async throws {
         startSDK()
         BugCapsuleExperience.setConsent(analytics: true, recording: true)

@@ -174,6 +174,9 @@ public struct BugCapsuleExperienceStatus: Sendable, CustomStringConvertible {
 /// needs the `recording` purpose, `recordingEnabled`, the project's
 /// recording setting, and the session to be sampled.
 public enum BugCapsuleExperience {
+    // Serialize the two state files across controller generations. Never take
+    // this lock for event capture, status, uploads or network callbacks.
+    fileprivate static let consentIO = NSLock()
     private static let lock = NSLock()
     nonisolated(unsafe) private static var _controller: ExperienceController?
     nonisolated(unsafe) private static var pendingAnalytics: Bool?
@@ -223,6 +226,8 @@ public enum BugCapsuleExperience {
     /// purpose stops it at once and deletes what it had queued. Nil leaves
     /// a purpose unchanged. Callable before `start`.
     public static func setConsent(analytics: Bool?, recording: Bool? = nil) {
+        consentIO.lock()
+        defer { consentIO.unlock() }
         let rec = analytics == false ? false : recording
         let c: ExperienceController? = lock.locked {
             if _controller == nil {
@@ -254,14 +259,24 @@ public enum BugCapsuleExperience {
 
     fileprivate static func persistConsent(root: URL, analytics: Bool?, recording: Bool?) {
         let store = ExperienceStore(root: root)
-        if let analytics { store.put(ExperienceEngine.consentAnalytics, analytics ? "1" : "0") }
-        if let recording { store.put(ExperienceEngine.consentRecording, recording ? "1" : "0") }
-        if analytics == false {
+        // A process may have died after saving a denial but before queue cleanup.
+        // Complete that cleanup before a new pre-start grant could expose old data.
+        let denied = store.get(ExperienceEngine.consentAnalytics) == "0"
+        let recordingDenied = store.get(ExperienceEngine.consentRecording) == "0"
+        if denied || recordingDenied {
+            removeWithdrawnData(store, analytics: denied, recording: recordingDenied)
+        }
+        ExperienceStore.writeConsent(root: root, analytics: analytics, recording: recording)
+        removeWithdrawnData(store, analytics: analytics == false, recording: recording == false)
+    }
+
+    private static func removeWithdrawnData(_ store: ExperienceStore, analytics: Bool, recording: Bool) {
+        if analytics {
             store.purge(nil)
             store.remove(ExperienceEngine.sessionKey)
             store.remove(ExperienceEngine.ackedKey)
             store.remove(ExperienceEngine.anonKey)
-        } else if recording == false {
+        } else if recording {
             store.purge(.chunk)
         }
     }
@@ -453,6 +468,35 @@ final class ExperienceController: @unchecked Sendable {
         scheduler.post { [self] in initEngine() }
     }
 
+    private func restoreConsent(_ store: ExperienceStore, collecting: Bool) -> Bool {
+        BugCapsuleExperience.consentIO.locked {
+            guard BugCapsuleExperience.controller === self else { return false }
+            if !collecting {
+                // Preserve choices explicitly made during startup.
+                var keep = Set<String>()
+                if analyticsChanged { keep.insert(ExperienceEngine.consentAnalytics) }
+                if recordingChanged { keep.insert(ExperienceEngine.consentRecording) }
+                store.clear(keep: keep)
+            }
+            // A pre-start choice can have been made before the SDK root was
+            // available. Only replay fields that a newer choice did not replace.
+            let (a, r) = pendingWrite ?? (nil, nil)
+            pendingWrite = nil
+            ExperienceStore.writeConsent(root: store.root, analytics: analyticsChanged ? nil : a,
+                                         recording: recordingChanged ? nil : r)
+            let ca = store.get(ExperienceEngine.consentAnalytics) == "1"
+            let rv = store.get(ExperienceEngine.consentRecording)
+            lock.locked {
+                if !analyticsChanged { _consentAnalytics = a ?? ca }
+                if !recordingChanged {
+                    _consentRecording = _consentAnalytics && (r ?? (rv == "1"))
+                    recordingAnswered = r != nil || rv != nil
+                }
+            }
+            return true
+        }
+    }
+
     private func initEngine() {
         guard let s = session, !lock.locked({ disposed }) else { return }
         let root = overrides?.storageDirectory?.appendingPathComponent("experience", isDirectory: true)
@@ -461,24 +505,7 @@ final class ExperienceController: @unchecked Sendable {
         // With collection off at launch nothing is written (not even the directory).
         let collectingAtStart = host.collecting()
         let store = ExperienceStore(root: root, now: { [clock] in clock.wall() })
-        if !collectingAtStart { store.clear() }
-        // Consent: what the app said before start() wins over what was persisted.
-        let (a, r) = lock.locked { () -> (Bool?, Bool?) in
-            defer { pendingWrite = nil }
-            return pendingWrite ?? (nil, nil)
-        }
-        if let a { store.put(ExperienceEngine.consentAnalytics, a ? "1" : "0") }
-        if let r { store.put(ExperienceEngine.consentRecording, r ? "1" : "0") }
-        if a == false { store.put(ExperienceEngine.consentRecording, "0") }
-        let ca = store.get(ExperienceEngine.consentAnalytics) == "1"
-        let rv = store.get(ExperienceEngine.consentRecording)
-        lock.locked {
-            if !analyticsChanged { _consentAnalytics = ca }
-            if !recordingChanged {
-                _consentRecording = _consentAnalytics && rv == "1"
-                recordingAnswered = rv != nil
-            }
-        }
+        guard restoreConsent(store, collecting: collectingAtStart) else { return }
         let transport = overrides?.transport ?? s.config.backend.map { HTTPExperienceTransport(backend: $0) }
         var factory = overrides?.recorderFactory
         #if canImport(UIKit)
@@ -570,26 +597,13 @@ final class ExperienceController: @unchecked Sendable {
             }
             if analytics == false { _consentRecording = false }
         }
+        // This runs under consentIO. Do not wait behind an in-flight HTTP
+        // request, or leave a stale grant queued for a later controller.
+        if let root = BugCapsuleExperience.storageRoot(session: session) {
+            ExperienceStore.writeConsent(root: root, analytics: analytics, recording: recording)
+        }
         scheduler.post { [self] in
-            guard let e = engine else {
-                if lock.locked({ disposed }), let s = session {
-                    let root = overrides?.storageDirectory ?? s.store?.root ?? s.overrides?.storageDirectory ?? (try? CapsuleStore.defaultRoot())
-                    if let root {
-                        BugCapsuleExperience.persistConsent(root: root.appendingPathComponent("experience", isDirectory: true),
-                                                            analytics: analytics, recording: recording)
-                    }
-                    return
-                }
-                lock.locked {
-                    let (a0, r0) = pendingWrite ?? (nil, nil)
-                    pendingWrite = (analytics ?? a0, recording ?? r0)
-                }
-                return
-            }
-            if let analytics { e.store.put(ExperienceEngine.consentAnalytics, analytics ? "1" : "0") }
-            if recording != nil || analytics == false {
-                e.store.put(ExperienceEngine.consentRecording, analytics != false && recording == true ? "1" : "0")
-            }
+            guard let e = engine else { return }
             if analytics == false {
                 e.onAnalyticsConsentWithdrawn()
             } else if recording == false {

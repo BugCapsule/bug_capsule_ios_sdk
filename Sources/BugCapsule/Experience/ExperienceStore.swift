@@ -92,6 +92,26 @@ final class ExperienceStore: @unchecked Sendable {
 
     // MARK: state
 
+    /// Called under BugCapsuleExperience.consentIO. Replace the flag directly,
+    /// without opening or enumerating either queue. If an atomic replacement
+    /// fails (e.g. no free space), try to remove any previous grant.
+    static func writeConsent(root: URL, analytics: Bool?, recording: Bool?) {
+        guard analytics != nil || recording != nil else { return }
+        let state = root.appendingPathComponent("state", isDirectory: true)
+        try? FileIO.ensureDirectory(state)
+        func write(_ key: String, _ granted: Bool?) {
+            guard let granted else { return }
+            let file = state.appendingPathComponent(key)
+            do {
+                try Data((granted ? "1" : "0").utf8).write(to: file, options: .atomic)
+            } catch {
+                if !granted { FileIO.deleteQuietly(file) }
+            }
+        }
+        write(ExperienceEngine.consentAnalytics, analytics)
+        write(ExperienceEngine.consentRecording, analytics == false ? false : recording)
+    }
+
     func get(_ key: String) -> String? {
         guard let data = try? Data(contentsOf: stateDir.appendingPathComponent(key)) else { return nil }
         return String(data: data, encoding: .utf8)

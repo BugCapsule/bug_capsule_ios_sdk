@@ -1,3 +1,9 @@
+## 0.6.1
+
+- Save Experience Analytics and recording consent before returning from
+  `setConsent`, even while an upload stalls. Prevent delayed startup or a
+  previous controller from restoring a withdrawn grant on restart.
+
 ## 0.6.0
 
 - Redact card numbers written with supplementary Unicode digits and preserve adjacent text across mixed digit scripts.
