@@ -700,7 +700,8 @@ before starting Experience, especially when local storage is unavailable.
 
 Visual recording omits frames during native alerts, screen transitions and
 active scrolling. It renders the app's layer tree and covers visual effects
-and masked content, including children that overflow a masked view. Glass,
+and masked content, including children that overflow a masked view. Tab bars
+are covered in full, including the animated selection lens. Glass,
 video and other system-composited surfaces may be absent or appear as
 solid gray regions. Check your custom views before enabling recording.
 

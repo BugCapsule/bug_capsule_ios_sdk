@@ -525,10 +525,16 @@
             budget -= 1
             guard budget >= 0, depth < 256 else { return false }
             if v.isHidden || v.alpha <= 0 { return true }
-            guard !moving(v.layer) else { return false }
+            // The selected-tab lens on iOS 26 continuously animates a
+            // destination-out layer, even on a static screen. Cover the
+            // entire tab bar and all its descendants in model coordinates.
+            // An animation of the bar itself or a screen still drops the frame.
+            if moving(v.layer) {
+                guard inherited, v.layer.compositingFilter != nil else { return false }
+            }
             if let scroll = v as? UIScrollView, scroll.isDragging || scroll.isDecelerating { return false }
             if let controller = v.next as? UIViewController, controller is UIAlertController { return false }
-            let masked = inherited || masksWhole(v, maskAllText: maskAllText)
+            let masked = inherited || v is UITabBar || masksWhole(v, maskAllText: maskAllText)
             if masked {
                 let r = v.convert(v.bounds, to: window)
                 guard r.minX.isFinite, r.minY.isFinite, r.maxX.isFinite, r.maxY.isFinite else { return false }
