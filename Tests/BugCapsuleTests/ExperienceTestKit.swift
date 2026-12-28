@@ -61,6 +61,10 @@ final class TaskScheduler: EaScheduler, @unchecked Sendable {
         return { l.locked { t.cancelled = true } }
     }
 
+    func releaseCancelledTimers() {
+        lock.locked { timed.removeAll { $0.cancelled } }
+    }
+
     func drain() {
         var n = 0
         while let t = lock.locked({ posted.isEmpty ? nil : posted.removeFirst() }) {

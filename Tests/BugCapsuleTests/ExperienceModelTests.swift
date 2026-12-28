@@ -162,6 +162,18 @@ final class ExperienceModelTests: XCTestCase {
         return (ctx.makeImage()!, secret)
     }
 
+    func testFractionalMaskCoversEveryDownsampledEdgePixel() throws {
+        let context = TestImages.context(width: 128, height: 128)
+        context.scaleBy(x: 0.32, y: 0.32)
+        let secret = CGRect(x: 30.9, y: 10.2, width: 167.3, height: 80.7)
+        let outer = context.convertToDeviceSpace(secret).integral.insetBy(dx: -1, dy: -1)
+        context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        context.fill(context.convertToUserSpace(outer))
+        EaFrameImage.paintMasks([secret], in: context)
+        let (_, _, bytes) = TestImages.pixels(try XCTUnwrap(context.makeImage()))
+        XCTAssertFalse(stride(from: 0, to: bytes.count, by: 4).contains { bytes[$0] > bytes[$0 + 1] })
+    }
+
     func testMasksArePaintedBeforeEncoding() throws {
         let (image, secret) = maskedFrame()
         let jpeg = try XCTUnwrap(EaFrameImage.jpeg(image, quality: 60))

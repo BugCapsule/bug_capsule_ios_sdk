@@ -652,6 +652,24 @@ final class ExperienceEngineTests: XCTestCase {
         XCTAssertEqual(end?["props"]?["reason"]?.stringValue, "crashed")
     }
 
+    func testRecorderFinishingAfterEngineReleaseDropsFrames() throws {
+        let rig = EngineRig(options: recordingOptions(), recorder: true)
+        rig.recording = true
+        rig.answered = true
+        rig.startActive(recordingOn())
+        let late = try XCTUnwrap(rig.recorders.first)
+        rig.engine.stop()
+        rig.scheduler.drain()
+        rig.scheduler.releaseCancelledTimers()
+        weak var previous = rig.engine
+        rig.engine = nil
+        XCTAssertNil(previous)
+        XCTAssertFalse(late.h.active())
+        XCTAssertNil(late.h.screenVisitId())
+        XCTAssertFalse(late.emit())
+        late.h.log("late checkpoint")
+    }
+
     // MARK: sampling and recording
 
     func testAnalyticsSampledOutSendsNothing() {

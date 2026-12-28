@@ -1554,7 +1554,8 @@ final class ExperienceEngine: @unchecked Sendable {
     }
 
     private final class RecorderHostImpl: EaRecorderHost, @unchecked Sendable {
-        unowned let engine: ExperienceEngine
+        // Frame encoding and a final checkpoint can finish after stop().
+        weak var engine: ExperienceEngine?
         let s: EaSession
         let maskAllText: Bool
         let quality: Int
@@ -1572,9 +1573,13 @@ final class ExperienceEngine: @unchecked Sendable {
         }
 
         func t(_ mono: Int) -> Int { max(mono - s.startMono, 0) }
-        func screenVisitId() -> String? { engine.locked { engine._session === s ? engine._screen?.visitId : nil } }
+        func screenVisitId() -> String? {
+            guard let engine else { return nil }
+            return engine.locked { engine._session === s ? engine._screen?.visitId : nil }
+        }
         func nextChunkIndex() -> Int {
-            engine.locked {
+            guard let engine else { return 0 }
+            return engine.locked {
                 defer {
                     s.nextChunk += 1
                     engine.writeSession()
@@ -1582,9 +1587,12 @@ final class ExperienceEngine: @unchecked Sendable {
                 return s.nextChunk
             }
         }
-        func store(_ gzipped: Data, chunkIndex: Int) -> Bool { engine.storeChunk(s, gzipped) }
-        func active() -> Bool { engine.locked { engine.recordingOpen(s.id) } }
-        func log(_ message: String) { engine.log(message) }
+        func store(_ gzipped: Data, chunkIndex: Int) -> Bool { engine?.storeChunk(s, gzipped) ?? false }
+        func active() -> Bool {
+            guard let engine else { return false }
+            return engine.locked { engine.recordingOpen(s.id) }
+        }
+        func log(_ message: String) { engine?.log(message) }
     }
 
     private func recordingOpen(_ sessionId: String) -> Bool {

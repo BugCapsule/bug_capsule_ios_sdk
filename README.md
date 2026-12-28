@@ -45,13 +45,13 @@ bugcapsule regress ─► runs in CI from now on
 
 In Xcode, choose **File → Add Package Dependencies…**, enter
 `https://github.com/BugCapsule/bug_capsule_ios_sdk.git` and pick the exact
-version `0.6.0`. Add **`BugCapsule`** to your app target and
+version `0.6.1`. Add **`BugCapsule`** to your app target and
 **`BugCapsuleXCTest`** to your UI test target.
 
 Or in a `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/BugCapsule/bug_capsule_ios_sdk.git", exact: "0.6.0"),
+.package(url: "https://github.com/BugCapsule/bug_capsule_ios_sdk.git", exact: "0.6.1"),
 
 // app target
 .product(name: "BugCapsule", package: "bug_capsule_ios_sdk"),
@@ -690,6 +690,21 @@ the queue works. At most 512 data events (`track`, `outcome`, screens, taps,
 swipes, scrolls) wait on the queue; more are dropped and counted
 (`ea_events_dropped_queue_full`). Lifecycle, consent and stop are never dropped.
 
+`setConsent` saves the selected purposes synchronously on local storage.
+Withdrawing analytics also withdraws recording. The SDK does not wait for
+uploads to finish before saving a withdrawal. A request already in transit
+may still reach the server. Queued data is purged on the Experience queue.
+If a flag cannot be saved, the SDK attempts to remove the old grant.
+Applications should persist the user's decision independently and apply it
+before starting Experience, especially when local storage is unavailable.
+
+Visual recording omits frames during native alerts, screen transitions and
+active scrolling. It renders the app's layer tree and covers visual effects
+and masked content, including children that overflow a masked view. Tab bars
+are covered in full, including the animated selection lens. Glass,
+video and other system-composited surfaces may be absent or appear as
+solid gray regions. Check your custom views before enabling recording.
+
 Uploads go to `/v1/experience/batch` and `/v1/experience/recording` off the
 main thread, from a bounded on-disk queue. Options control the limits
 (`queueMaxBatches`, `queueMaxBytes`, `queueMaxAge`, `chunkQueue*`). Retries
@@ -775,13 +790,13 @@ See [capture, privacy, limits and platform examples](docs/screenshots-v1.md).
 ## Optional signed patch runtime
 
 Select **BugCapsulePatch** from the same repository-root SwiftPM dependency at
-`0.6.0`. The product links the existing core SDK and an embedded, pinned
+`0.6.1`. The product links the existing core SDK and an embedded, pinned
 XCFramework for iOS arm64 and iOS Simulator arm64/x86_64. It requires iOS15+; the
 core SDK's macOS support is unchanged, but the patch API is iOS-only. No second
 repository, local path dependency or runtime binary download is needed.
 
 ```swift
-.package(url: "https://github.com/BugCapsule/bug_capsule_ios_sdk.git", exact: "0.6.0")
+.package(url: "https://github.com/BugCapsule/bug_capsule_ios_sdk.git", exact: "0.6.1")
 // In your iOS target dependencies:
 .product(name: "BugCapsule", package: "bug_capsule_ios_sdk"),
 .product(name: "BugCapsulePatch", package: "bug_capsule_ios_sdk")

@@ -58,7 +58,13 @@ enum EaFrameImage {
         ctx.saveGState()
         ctx.setBlendMode(.copy)
         ctx.setFillColor(CGColor(srgbRed: maskGray, green: maskGray, blue: maskGray, alpha: 1))
-        for r in rects where !r.isNull && !r.isEmpty { ctx.fill(r) }
+        // Expand in output pixels, including when a tablet frame is reduced
+        // below one pixel per point. Never blend an edge with its source.
+        ctx.setShouldAntialias(false)
+        for r in rects where !r.isNull && !r.isEmpty {
+            let cover = ctx.convertToDeviceSpace(r).integral.insetBy(dx: -2, dy: -2)
+            ctx.fill(ctx.convertToUserSpace(cover))
+        }
         ctx.restoreGState()
     }
 
