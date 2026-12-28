@@ -4,6 +4,9 @@
   `setConsent`, even while an upload stalls. Prevent delayed startup or a
   previous controller from restoring a withdrawn grant on restart.
 
+- Finish pending queue cleanup before restoring a rapid re-grant after a restart.
+  Ignore late frame callbacks after the recording engine is released.
+
 ## 0.6.0
 
 - Redact card numbers written with supplementary Unicode digits and preserve adjacent text across mixed digit scripts.

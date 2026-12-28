@@ -261,13 +261,17 @@ public enum BugCapsuleExperience {
         let store = ExperienceStore(root: root)
         // A process may have died after saving a denial but before queue cleanup.
         // Complete that cleanup before a new pre-start grant could expose old data.
-        let denied = store.get(ExperienceEngine.consentAnalytics) == "0"
-        let recordingDenied = store.get(ExperienceEngine.consentRecording) == "0"
-        if denied || recordingDenied {
-            removeWithdrawnData(store, analytics: denied, recording: recordingDenied)
-        }
+        recoverWithdrawals(store)
         ExperienceStore.writeConsent(root: root, analytics: analytics, recording: recording)
         removeWithdrawnData(store, analytics: analytics == false, recording: recording == false)
+    }
+
+    fileprivate static func recoverWithdrawals(_ store: ExperienceStore) {
+        let analytics = store.get(ExperienceStore.analyticsPurge) != nil || store.get(ExperienceEngine.consentAnalytics) == "0"
+        let recording = store.get(ExperienceStore.recordingPurge) != nil || store.get(ExperienceEngine.consentRecording) == "0"
+        removeWithdrawnData(store, analytics: analytics, recording: recording)
+        if analytics { store.remove(ExperienceStore.analyticsPurge) }
+        if recording { store.remove(ExperienceStore.recordingPurge) }
     }
 
     private static func removeWithdrawnData(_ store: ExperienceStore, analytics: Bool, recording: Bool) {
@@ -419,6 +423,10 @@ final class ExperienceController: @unchecked Sendable {
     private var _consentAnalytics: Bool
     private var _consentRecording: Bool
     private var recordingAnswered: Bool
+    // Engine uploads remain gated across an immediate re-grant, until every
+    // preceding withdrawal has drained on the serial engine queue.
+    private var pendingAnalyticsPurges = 0
+    private var pendingRecordingPurges = 0
     private var pendingWrite: (Bool?, Bool?)?
     let host: SessionExperienceHost
     #if canImport(UIKit)
@@ -448,8 +456,10 @@ final class ExperienceController: @unchecked Sendable {
 
     func consentSnapshot() -> EaConsent {
         lock.locked {
-            EaConsent(
-                analytics: _consentAnalytics, recording: _consentAnalytics && _consentRecording, recordingAnswered: recordingAnswered)
+            let active = !disposed && _consentAnalytics && pendingAnalyticsPurges == 0
+            return EaConsent(
+                analytics: active, recording: active && _consentRecording && pendingRecordingPurges == 0,
+                recordingAnswered: recordingAnswered)
         }
     }
 
@@ -471,6 +481,7 @@ final class ExperienceController: @unchecked Sendable {
     private func restoreConsent(_ store: ExperienceStore, collecting: Bool) -> Bool {
         BugCapsuleExperience.consentIO.locked {
             guard BugCapsuleExperience.controller === self else { return false }
+            BugCapsuleExperience.recoverWithdrawals(store)
             if !collecting {
                 // Preserve choices explicitly made during startup.
                 var keep = Set<String>()
@@ -585,7 +596,9 @@ final class ExperienceController: @unchecked Sendable {
     }
 
     func setConsent(analytics: Bool?, recording: Bool?) {
-        lock.locked {
+        let (purgeAnalytics, purgeRecording) = lock.locked {
+            if analytics == false { pendingAnalyticsPurges += 1 }
+            if recording == false { pendingRecordingPurges += 1 }
             if let analytics {
                 analyticsChanged = true
                 _consentAnalytics = analytics
@@ -596,11 +609,13 @@ final class ExperienceController: @unchecked Sendable {
                 recordingAnswered = true
             }
             if analytics == false { _consentRecording = false }
+            return (pendingAnalyticsPurges > 0, pendingRecordingPurges > 0)
         }
         // This runs under consentIO. Do not wait behind an in-flight HTTP
         // request, or leave a stale grant queued for a later controller.
         if let root = BugCapsuleExperience.storageRoot(session: session) {
-            ExperienceStore.writeConsent(root: root, analytics: analytics, recording: recording)
+            ExperienceStore.writeConsent(root: root, analytics: analytics, recording: recording,
+                                         analyticsPurgePending: purgeAnalytics, recordingPurgePending: purgeRecording)
         }
         scheduler.post { [self] in
             guard let e = engine else { return }
@@ -608,6 +623,18 @@ final class ExperienceController: @unchecked Sendable {
                 e.onAnalyticsConsentWithdrawn()
             } else if recording == false {
                 e.onRecordingConsentWithdrawn()
+            }
+            if analytics == false || recording == false {
+                BugCapsuleExperience.consentIO.locked {
+                    guard BugCapsuleExperience.controller === self else { return }
+                    let (doneAnalytics, doneRecording) = lock.locked {
+                        if analytics == false { pendingAnalyticsPurges -= 1 }
+                        if recording == false { pendingRecordingPurges -= 1 }
+                        return (pendingAnalyticsPurges == 0, pendingRecordingPurges == 0)
+                    }
+                    if doneAnalytics { e.store.remove(ExperienceStore.analyticsPurge) }
+                    if doneRecording { e.store.remove(ExperienceStore.recordingPurge) }
+                }
             }
             e.evaluate()
             resumeScreen(e)

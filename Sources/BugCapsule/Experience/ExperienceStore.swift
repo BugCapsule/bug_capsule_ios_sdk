@@ -92,24 +92,39 @@ final class ExperienceStore: @unchecked Sendable {
 
     // MARK: state
 
+    static let analyticsPurge = "purge_analytics"
+    static let recordingPurge = "purge_recording"
+
     /// Called under BugCapsuleExperience.consentIO. Replace the flag directly,
     /// without opening or enumerating either queue. If an atomic replacement
     /// fails (e.g. no free space), try to remove any previous grant.
-    static func writeConsent(root: URL, analytics: Bool?, recording: Bool?) {
+    static func writeConsent(
+        root: URL, analytics: Bool?, recording: Bool?,
+        analyticsPurgePending: Bool = false, recordingPurgePending: Bool = false
+    ) {
         guard analytics != nil || recording != nil else { return }
         let state = root.appendingPathComponent("state", isDirectory: true)
         try? FileIO.ensureDirectory(state)
-        func write(_ key: String, _ granted: Bool?) {
+        func write(_ key: String, _ granted: Bool?, _ marker: String, _ pending: Bool) {
             guard let granted else { return }
             let file = state.appendingPathComponent(key)
             do {
+                // A rapid re-grant must survive a crash without authorizing
+                // replay of the previous consent period. Never replace a denial
+                // with a grant until the cleanup obligation is durable.
+                if pending && granted {
+                    try Data("1".utf8).write(to: state.appendingPathComponent(marker), options: .atomic)
+                }
                 try Data((granted ? "1" : "0").utf8).write(to: file, options: .atomic)
+                if pending && !granted {
+                    try? Data("1".utf8).write(to: state.appendingPathComponent(marker), options: .atomic)
+                }
             } catch {
-                if !granted { FileIO.deleteQuietly(file) }
+                if !granted || pending { FileIO.deleteQuietly(file) }
             }
         }
-        write(ExperienceEngine.consentAnalytics, analytics)
-        write(ExperienceEngine.consentRecording, analytics == false ? false : recording)
+        write(ExperienceEngine.consentAnalytics, analytics, analyticsPurge, analyticsPurgePending)
+        write(ExperienceEngine.consentRecording, analytics == false ? false : recording, recordingPurge, recordingPurgePending)
     }
 
     func get(_ key: String) -> String? {
