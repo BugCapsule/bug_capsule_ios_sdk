@@ -395,8 +395,9 @@
         private static let maskedClassFragments = [
             "WKWebView", "MTKView", "AVPlayer", "SKView", "SCNView", "ARView", "PDFView", "GLKView",
             "UIRemoteKeyboard", "UIInputSetHost", "UIKeyboard", "UIDatePicker", "UIPickerView",
+            "BackdropView", "GlassEffect", "BlurEffect",
         ]
-        private static let maskedLayerFragments = ["AVPlayerLayer", "CAMetalLayer", "CAEAGLLayer", "AVSampleBufferDisplayLayer"]
+        private static let maskedLayerFragments = ["AVPlayerLayer", "CAMetalLayer", "CAEAGLLayer", "AVSampleBufferDisplayLayer", "BackdropLayer", "GlassLayer"]
 
         /// SwiftUI content: the hosting view of a `UIHostingController` (or a
         /// SwiftUI `_UIHostingView`). UIKit's own `…FloatingBarHostingView`
@@ -475,7 +476,7 @@
         /// never masked as a whole (its labels and drawn parts are).
         static func masksWhole(_ v: UIView, maskAllText: Bool) -> Bool {
             if EaMarks.masked.contains(v) || v is EaMarkerView && (v as! EaMarkerView).kind == .mask { return true }
-            if isTextInput(v) || v is UIImageView { return true }
+            if isTextInput(v) || v is UIImageView || v is UIVisualEffectView { return true }
             if let t = v as? UITextInputTraits, t.isSecureTextEntry == true { return true }
             if maskAllText && v is UILabel { return true }
             if isSwiftUIHosting(v) { return true }
@@ -488,20 +489,55 @@
             return (v.layer.sublayers ?? []).contains { layerCarriesContent($0, depth: 0) }
         }
 
-        /// Adds the window-space rectangles to mask; false when they can't be
-        /// determined (the frame is then dropped).
-        static func maskRects(_ v: UIView, window: UIWindow, maskAllText: Bool, out: inout [CGRect], budget: inout Int) -> Bool {
-            budget -= 1
-            if budget < 0 { return false }
-            if v.isHidden || v.alpha < 0.01 { return true }
-            if masksWhole(v, maskAllText: maskAllText) {
-                let r = v.convert(v.bounds, to: window)
-                guard r.origin.x.isFinite, r.origin.y.isFinite, r.width.isFinite, r.height.isFinite else { return false }
-                out.append(r.insetBy(dx: -1, dy: -1))
-                return true
+        /// A presented dialog can sample content anywhere behind it. Reject
+        /// the whole frame, including the presenting and dismissing phases.
+        private static func stableControllers(_ root: UIViewController?) -> Bool {
+            guard let root else { return true }
+            var pending = [root]
+            var seen = Set<ObjectIdentifier>()
+            while let vc = pending.popLast() {
+                guard seen.insert(ObjectIdentifier(vc)).inserted else { continue }
+                guard seen.count <= 512, !(vc is UIAlertController), !vc.isBeingPresented,
+                      !vc.isBeingDismissed, vc.transitionCoordinator == nil else { return false }
+                if let dialog = vc.presentedViewController { pending.append(dialog) }
+                pending.append(contentsOf: vc.children)
             }
-            for sub in v.subviews where !maskRects(sub, window: window, maskAllText: maskAllText, out: &out, budget: &budget) {
-                return false
+            return true
+        }
+
+        private static func moving(_ layer: CALayer) -> Bool {
+            for key in layer.animationKeys() ?? [] {
+                guard let animation = layer.animation(forKey: key) as? CAPropertyAnimation,
+                      let path = animation.keyPath else { return true }
+                if ["position", "bounds", "transform", "sublayerTransform", "anchorPoint", "frame"].contains(
+                    where: { path == $0 || path.hasPrefix($0 + ".") }
+                ) { return true }
+            }
+            return false
+        }
+
+        /// Collect model-space masks, including children extending beyond an
+        /// unclipped masked container. Reject any uncertain geometry.
+        static func maskRects(
+            _ v: UIView, window: UIWindow, maskAllText: Bool, out: inout [CGRect],
+            budget: inout Int, inherited: Bool = false, depth: Int = 0
+        ) -> Bool {
+            budget -= 1
+            guard budget >= 0, depth < 256 else { return false }
+            if v.isHidden || v.alpha <= 0 { return true }
+            guard !moving(v.layer) else { return false }
+            if let scroll = v as? UIScrollView, scroll.isDragging || scroll.isDecelerating { return false }
+            if let controller = v.next as? UIViewController, controller is UIAlertController { return false }
+            let masked = inherited || masksWhole(v, maskAllText: maskAllText)
+            if masked {
+                let r = v.convert(v.bounds, to: window)
+                guard r.minX.isFinite, r.minY.isFinite, r.maxX.isFinite, r.maxY.isFinite else { return false }
+                out.append(r)
+                if v.clipsToBounds { return true }
+            }
+            for sub in v.subviews {
+                guard maskRects(sub, window: window, maskAllText: maskAllText, out: &out, budget: &budget,
+                                inherited: masked, depth: depth + 1) else { return false }
             }
             return true
         }
@@ -514,7 +550,8 @@
         /// determined or nothing was drawn (fail closed).
         static func renderMasked(_ window: UIWindow, maskAllText: Bool) -> CGImage? {
             let bounds = window.bounds
-            guard bounds.width >= 1, bounds.height >= 1 else { return nil }
+            guard bounds.width >= 1, bounds.height >= 1, bounds.width.isFinite, bounds.height.isFinite,
+                  stableControllers(window.rootViewController) else { return nil }
             var rects: [CGRect] = []
             var budget = 20_000
             guard maskRects(window, window: window, maskAllText: maskAllText, out: &rects, budget: &budget) else { return nil }
@@ -522,19 +559,17 @@
             format.scale = min(window.screen.scale, maxFrameWidth / bounds.width)
             format.opaque = true
             format.preferredRange = .standard
-            var drawn = false
             let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { ctx in
                 UIColor.white.setFill()
                 ctx.fill(bounds)
-                drawn = window.drawHierarchy(in: bounds, afterScreenUpdates: false)
-                if !drawn {
-                    // Off screen (tests, a window being set up): the layer tree.
-                    window.layer.render(in: ctx.cgContext)
-                    drawn = true
-                }
+                // drawHierarchy snapshots the last composited screen. A glass
+                // surface can contain a copy of content behind it, and a moving
+                // screen may be one frame behind the masks. Render only the
+                // same model layer tree used for the geometry above.
+                window.layer.render(in: ctx.cgContext)
                 EaFrameImage.paintMasks(rects, in: ctx.cgContext)
             }
-            return drawn ? image.cgImage : nil
+            return image.cgImage
         }
     }
 

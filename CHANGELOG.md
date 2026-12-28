@@ -7,6 +7,9 @@
 - Finish pending queue cleanup before restoring a rapid re-grant after a restart.
   Ignore late frame callbacks after the recording engine is released.
 
+- Skip alerts and unstable transitions during recording. Cover blur and glass
+  surfaces and round masks outward at the final image resolution.
+
 ## 0.6.0
 
 - Redact card numbers written with supplementary Unicode digits and preserve adjacent text across mixed digit scripts.

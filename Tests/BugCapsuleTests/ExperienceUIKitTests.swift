@@ -203,6 +203,53 @@
             abs(c.0 - 0x9e) <= 3 && abs(c.1 - 0x9e) <= 3 && abs(c.2 - 0x9e) <= 3
         }
 
+        func testNativeAlertRefusesFrameEvenWhenContentBehindItIsVisible() {
+            let dialog = UIAlertController(title: "Test", message: Canaries.secret, preferredStyle: .alert)
+            let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+            w.rootViewController = dialog
+            XCTAssertNil(EaViewInspector.renderMasked(w, maskAllText: false))
+        }
+
+        func testBlurAndOverflowingMaskedContentHaveNoColoredFringe() throws {
+            let blur = UIVisualEffectView(effect: UIBlurEffect(style: .regular))
+            blur.frame = CGRect(x: 10.6, y: 60.4, width: 320.2, height: 65.8)
+            blur.contentView.backgroundColor = .red
+            let parent = UIView(frame: CGRect(x: 60.4, y: 300.3, width: 17.1, height: 20.4))
+            let secret = UIView(frame: CGRect(x: -35.5, y: 20.4, width: 200.3, height: 40.2))
+            secret.backgroundColor = .red
+            parent.addSubview(secret)
+            BugCapsuleExperience.mask(parent)
+            let w = window { v in
+                v.addSubview(blur)
+                v.addSubview(parent)
+            }
+            let image = try XCTUnwrap(EaViewInspector.renderMasked(w, maskAllText: false))
+            let scale = CGFloat(image.width) / w.bounds.width
+            for v in [blur, secret] {
+                XCTAssertTrue(isMaskGray(pixel(image, at: center(v, in: w), scale: scale)))
+            }
+            let (_, _, px) = TestImages.pixels(image)
+            let red = stride(from: 0, to: px.count, by: 4).contains { Int(px[$0]) > Int(px[$0 + 1]) + 4 }
+            XCTAssertFalse(red)
+        }
+
+        func testMovingScreenDropsFrameUntilTransitionEnds() throws {
+            let screen = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+            let image = UIImageView(frame: CGRect(x: 21.2, y: 78.8, width: 200.5, height: 80.1))
+            image.backgroundColor = .red
+            screen.addSubview(image)
+            let w = window { $0.addSubview(screen) }
+            let slide = CABasicAnimation(keyPath: "position.x")
+            slide.fromValue = 0
+            slide.toValue = 200
+            slide.duration = 30
+            screen.layer.add(slide, forKey: "screenSlide")
+            XCTAssertNil(EaViewInspector.renderMasked(w, maskAllText: true))
+            screen.layer.removeAnimation(forKey: "screenSlide")
+            let final = try XCTUnwrap(EaViewInspector.renderMasked(w, maskAllText: true))
+            XCTAssertTrue(isMaskGray(pixel(final, at: center(image, in: w), scale: CGFloat(final.width) / w.bounds.width)))
+        }
+
         func testRecordedFrameMasksTextInputsImagesWebAndMarkedViews() throws {
             func red(_ v: UIView) -> UIView {
                 v.backgroundColor = .red

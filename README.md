@@ -698,6 +698,12 @@ If a flag cannot be saved, the SDK attempts to remove the old grant.
 Applications should persist the user's decision independently and apply it
 before starting Experience, especially when local storage is unavailable.
 
+Visual recording omits frames during native alerts, screen transitions and
+active scrolling. It renders the app's layer tree and covers visual effects
+and masked content, including children that overflow a masked view. Glass,
+video and other system-composited surfaces may be absent or appear as
+solid gray regions. Check your custom views before enabling recording.
+
 Uploads go to `/v1/experience/batch` and `/v1/experience/recording` off the
 main thread, from a bounded on-disk queue. Options control the limits
 (`queueMaxBatches`, `queueMaxBytes`, `queueMaxAge`, `chunkQueue*`). Retries
